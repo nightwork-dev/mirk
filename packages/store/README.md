@@ -213,7 +213,13 @@ one physical store. `namespaceStore()` wraps a `SyncStore` (and so the collectio
 edges in it): keys, collection names, `keys()` prefix scans, and atomic targets, versions, and
 idempotency receipts cannot see or reach another namespace. The name must be non-empty and must
 not contain U+001F. `namespaceAsyncStore()` is the same binding over an `AsyncStore`, with the same
-physical keys and version tokens. Vector and search facets are not wrapped by `namespaceStore()`; partition them
+physical keys and version tokens.
+
+A binding offers each optional capability the store underneath has, over its own collections:
+`listWhereIn`, `ensureIndex` and atomic mutation. An index declared through a namespace is built on
+that namespace's collection, so its queries use it. `pruneExpiredReceipts` is not offered, because
+it prunes receipts for the whole backing store, and `transaction` and `afterCommit` stay on the
+adapter that owns the connection. Vector and search facets are not wrapped by `namespaceStore()`; partition them
 by collection name. Use separate physical databases when the data has different trust, retention,
 backup, or lifecycle needs.
 

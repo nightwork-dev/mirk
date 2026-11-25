@@ -2,9 +2,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any, Literal
 
-from .types import JsonObject, StoreFilter, StoreMeta, SyncStore
+from .types import (
+    JsonObject,
+    StoreFilter,
+    StoreMeta,
+    SyncStore,
+    SyncStoreIndexes,
+    SyncStoreInQuery,
+)
 
 __all__ = [
     "SEPARATOR",
@@ -36,13 +44,37 @@ def _assert_namespace(namespace: str) -> None:
 
 
 class NamespacedStore:
-    """Prefixes every KV key and every collection name. Item ids are untouched."""
+    """Prefixes every KV key and every collection name. Item ids are untouched.
+
+    ``listWhereIn`` and ``ensureIndex`` are offered, over the namespace's own
+    collections, exactly when the store underneath offers them.
+    """
 
     def __init__(self, store: SyncStore, namespace: str) -> None:
         _assert_namespace(namespace)
         self._store = store
         self._namespace = namespace
         self._prefix = f"{namespace}{SEPARATOR}"
+        if isinstance(store, SyncStoreInQuery):
+            self.listWhereIn = self._list_where_in
+        if isinstance(store, SyncStoreIndexes):
+            self.ensureIndex = self._ensure_index
+
+    def _list_where_in(
+        self,
+        collection: str,
+        field: str,
+        values: list[Any],
+        filter: StoreFilter | None = None,
+    ) -> list[Any]:
+        backing = self._store
+        assert isinstance(backing, SyncStoreInQuery)
+        return backing.listWhereIn(self._bind(collection), field, values, filter)
+
+    def _ensure_index(self, collection: str, fields: str | Sequence[str]) -> None:
+        backing = self._store
+        assert isinstance(backing, SyncStoreIndexes)
+        backing.ensureIndex(self._bind(collection), fields)
 
     def _bind(self, value: str) -> str:
         return f"{self._prefix}{value}"

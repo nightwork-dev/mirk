@@ -36,13 +36,15 @@
     "store": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "receiptRetentionMs"
-      ],
+      "minProperties": 1,
       "properties": {
         "receiptRetentionMs": {
           "type": "integer",
           "minimum": 1
+        },
+        "namespace": {
+          "type": "string",
+          "minLength": 1
         }
       }
     },

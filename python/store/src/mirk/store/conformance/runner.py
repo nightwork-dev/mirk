@@ -150,17 +150,25 @@ class ScenarioClock:
 def scenario_store_options(scenario: Scenario) -> tuple[dict[str, Any], ScenarioClock | None]:
     """The keyword arguments a store backend is built with for ``scenario``.
 
-    When the scenario carries ``store`` options, the store also gets a manual
+    When the scenario sets ``receiptRetentionMs``, the store also gets a manual
     clock, which ``ClockedStore`` exposes to the steps as ``advanceClock(ms)``.
     """
     options = scenario.store
-    if options is None:
+    if options is None or "receiptRetentionMs" not in options:
         return ({}, None)
     clock = ScenarioClock()
     return (
         {"receipt_retention_ms": int(options["receiptRetentionMs"]), "now": clock.now},
         clock,
     )
+
+
+def scenario_namespace(scenario: Scenario) -> str | None:
+    """The namespace every step runs under, when the scenario's ``store`` sets one."""
+    options = scenario.store
+    if options is None or "namespace" not in options:
+        return None
+    return str(options["namespace"])
 
 
 class ClockedStore:

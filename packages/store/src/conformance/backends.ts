@@ -29,6 +29,7 @@ import { NodeSqliteAdapter } from "../adapters/node-sqlite.js";
 import { fixturesApi, type FixturesBackendStore } from "./fixtures-target.js";
 import { artifactApi } from "./artifact-target.js";
 import { openMarkdownTarget } from "./markdown-target.js";
+import { namespaceStore } from "../namespace.js";
 import { neighbors, traverse, traverseFrontierBatched } from "../graph.js";
 import {
   targetKindFor,
@@ -261,7 +262,7 @@ export function openTarget(backend: BackendName, scenario: TargetRequest): OpenT
     return {
       target: {
         kind,
-        api: kind === "graph" ? graphApi(store) : { ...methodApi(store, STORE_METHODS), ...setup.api },
+        api: kind === "graph" ? graphApi(store) : { ...methodApi(setup.namespace === undefined ? store : namespaceStore(store, setup.namespace), STORE_METHODS), ...setup.api },
       },
       dispose: () => {},
     };
@@ -307,7 +308,7 @@ export function openTarget(backend: BackendName, scenario: TargetRequest): OpenT
       api:
         kind === "graph"
           ? graphApi(adapter.kv)
-          : { ...methodApi(adapter.kv, STORE_METHODS), ...setup.api },
+          : { ...methodApi(setup.namespace === undefined ? adapter.kv : namespaceStore(adapter.kv, setup.namespace), STORE_METHODS), ...setup.api },
     },
     dispose,
   };

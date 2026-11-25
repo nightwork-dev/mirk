@@ -9,11 +9,11 @@ failure.
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
-from mirk.store import InMemoryStore, SqliteStore
+from mirk.store import InMemoryStore, SqliteStore, namespace_store
 from mirk.store.conformance import (
     ClockedStore,
     Scenario,
@@ -28,6 +28,7 @@ from mirk.store.conformance import (
     resolve_target,
     run_scenario,
     run_step,
+    scenario_namespace,
     scenario_port,
     scenario_store_options,
     validate_scenarios,
@@ -112,6 +113,9 @@ def test_scenario(scenario: Scenario, backend: str) -> None:
         except TargetUnavailableError as exc:
             SKIPPED.append((port, scenario.id, backend))
             pytest.skip(f"no target for port {port!r}: {exc}")
+        namespace = scenario_namespace(scenario)
+        if namespace is not None:
+            target = namespace_store(cast(Any, target), namespace)
         failures = run_scenario(target if clock is None else ClockedStore(target, clock), scenario)
     finally:
         if target is not store:

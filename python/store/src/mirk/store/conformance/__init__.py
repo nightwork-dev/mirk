@@ -24,6 +24,7 @@ from .runner import (
     resolve_target,
     run_scenario,
     run_step,
+    scenario_namespace,
     scenario_port,
     scenario_store_options,
 )
@@ -50,6 +51,7 @@ __all__ = [
     "resolve_target",
     "run_scenario",
     "run_step",
+    "scenario_namespace",
     "scenario_port",
     "scenario_store_options",
     "validate_scenarios",

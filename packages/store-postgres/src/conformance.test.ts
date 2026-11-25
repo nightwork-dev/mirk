@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { compareExpect } from "../../store/src/conformance/compare.js";
 import { executeStep, scenarioStoreSetup, targetKindFor } from "../../store/src/conformance/runner.js";
+import { namespaceAsyncStore } from "../../store/src/namespace.js";
 import type { Scenario } from "../../store/src/conformance/format.js";
 import { PostgresAdapter, type PostgresAdapterTestOptions } from "./postgres-adapter.js";
 
@@ -79,8 +80,8 @@ describePostgres("PostgreSQL replays the store conformance corpus", () => {
       const setup = scenarioStoreSetup(scenario);
       const options: PostgresAdapterTestOptions = { pool, schema, versionIdentity: "conformance", ...setup.options };
       const adapter = await PostgresAdapter.open(options);
-      const store = adapter.kv as unknown as Record<string, (...args: unknown[]) => unknown>;
-      const api = { ...Object.fromEntries(METHODS.map((name) => [name, store[name]!.bind(store)])), ...setup.api };
+      const store = (setup.namespace === undefined ? adapter.kv : namespaceAsyncStore(adapter.kv, setup.namespace)) as unknown as Record<string, (...args: unknown[]) => unknown>;
+      const api = { ...Object.fromEntries(METHODS.filter((name) => typeof store[name] === "function").map((name) => [name, store[name]!.bind(store)])), ...setup.api };
       try {
         for (const [index, step] of scenario.steps.entries()) {
           const outcome = await executeStep({ kind: "store", api }, step);

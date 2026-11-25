@@ -236,16 +236,22 @@ export const CONFORMANCE_CLOCK_START_MS = 1_767_225_600_000;
 export function scenarioStoreSetup(scenario: Pick<Scenario, "store">): {
   options: { receiptRetentionMs?: number; now?: () => number };
   api: Record<string, unknown>;
+  /** The namespace every step runs under, when the scenario asks for one. */
+  namespace?: string;
 } {
-  if (scenario.store === undefined) return { options: {}, api: {} };
+  const store = scenario.store;
+  if (store === undefined) return { options: {}, api: {} };
+  const namespace = store.namespace === undefined ? {} : { namespace: store.namespace };
+  if (store.receiptRetentionMs === undefined) return { options: {}, api: {}, ...namespace };
   let now = CONFORMANCE_CLOCK_START_MS;
   return {
-    options: { receiptRetentionMs: scenario.store.receiptRetentionMs, now: () => now },
+    options: { receiptRetentionMs: store.receiptRetentionMs, now: () => now },
     api: {
       advanceClock: (ms: number) => {
         now += ms;
         return null;
       },
     },
+    ...namespace,
   };
 }

@@ -27,7 +27,7 @@ export { toAsync } from "./to-async.js";
 export { InMemoryStore as InMemoryKv } from "./backends/memory.js";
 export type { InMemoryStoreOptions as InMemoryKvOptions } from "./backends/memory.js";
 export { namespaceStore, namespaceAsyncStore, NamespaceError } from "./namespace.js";
-export type { NamespaceErrorCode } from "./namespace.js";
+export type { NamespaceErrorCode, NamespacedStore, NamespacedAsyncStore } from "./namespace.js";
 // The adapter-level transaction contract. The coordinator that implements it
 // uses node:async_hooks, so it lives at @mirk/store/transaction instead.
 export type { AsyncStoreTransactions, AfterCommitNotify } from "./transaction-types.js";
