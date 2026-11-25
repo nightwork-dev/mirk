@@ -287,6 +287,13 @@ data in one statement, so a `list` never mixes two incarnations of a stream.
 **An append that fails with `commit-indeterminate` may or may not have been applied.** Read the
 stream's last cursor before you append again.
 
+**What was run.** The log's scenarios and its several-connection suite (appends from several adapters
+at once, rollbacks mixed in, a gapless sequence read back) ran against a local `file:` database. They
+did not run against a server: the one-writer-at-a-time claim for a remote database rests on the
+client sending `BEGIN IMMEDIATE` for a write transaction and has not been measured here. Set
+`MIRK_LIBSQL_SERVER=/path/to/sqld` (an isolated local `sqld`) or `MIRK_LIBSQL_TURSO_URL` and
+`MIRK_LIBSQL_TURSO_TOKEN` (a disposable hosted database) to run the same suites against one.
+
 The log uses the `_mirk_log`, `_mirk_log_streams` and `_mirk_log_generation` tables of
 `@mirk/store/sqlite` (with your `tablePrefix`), so a local file written by one adapter is read and
 continued by the other.
