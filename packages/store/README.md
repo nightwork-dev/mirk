@@ -213,7 +213,13 @@ one physical store. `namespaceStore()` wraps a `SyncStore` (and so the collectio
 edges in it): keys, collection names, `keys()` prefix scans, and atomic targets, versions, and
 idempotency receipts cannot see or reach another namespace. The name must be non-empty and must
 not contain U+001F. `namespaceAsyncStore()` is the same binding over an `AsyncStore`, with the same
-physical keys and version tokens. Vector and search facets are not wrapped by `namespaceStore()`; partition them
+physical keys and version tokens.
+
+A binding offers each optional capability the store underneath has, over its own collections:
+`listWhereIn`, `ensureIndex` and atomic mutation. An index declared through a namespace is built on
+that namespace's collection, so its queries use it. `pruneExpiredReceipts` is not offered, because
+it prunes receipts for the whole backing store, and `transaction` and `afterCommit` stay on the
+adapter that owns the connection. Vector and search facets are not wrapped by `namespaceStore()`; partition them
 by collection name. Use separate physical databases when the data has different trust, retention,
 backup, or lifecycle needs.
 
@@ -325,7 +331,8 @@ returns the current end of the stream, or `null` when the stream does not exist,
 `lastSequence(stream)` returns its number (0 for an absent stream). `get(stream, sequence)` reads
 one entry.
 
-The in-memory log, both SQLite adapters and the Python port make the same guarantees:
+The in-memory log, both SQLite adapters, the libSQL and PostgreSQL adapters and the Python port
+make the same guarantees:
 
 - **No gaps.** Each stream starts at 1. A failed append uses no number, and a record commits
   together with its number.
@@ -335,9 +342,15 @@ The in-memory log, both SQLite adapters and the Python port make the same guaran
   entries. Generations are never reused.
 - **Inside transactions.** An entry or cursor returned inside a transaction that has not committed
   can be rolled back, and its number reused. Save a cursor only after the commit.
+- **Stream names.** A name is a non-empty string without U+0000 or a lone surrogate. Every
+  operation on every backend, in both languages, refuses one with `LogInputError` (`invalid-stream`).
+  PostgreSQL text holds no U+0000, and the SQLite and PostgreSQL drivers turn a lone surrogate into
+  U+FFFD, which would make two names one. The in-memory log used to accept such names; it now
+  refuses them like the others, so a name that works on one backend works on all.
 - **Strict JSON.** Records follow the same rules as atomic writes: non-finite numbers, `undefined`,
   class instances, sparse arrays, functions and cycles throw `invalid-record` and write nothing.
-  Reads return a fresh copy.
+  Reads return a fresh copy. A lone surrogate inside a record's string or key is kept as it was
+  appended, on every backend.
 
 The log stores records; it does not deliver them. It has no consumer acknowledgements, trimming or
 wake-up. Deleting an application record never deletes its log stream, so delete both together
@@ -362,7 +375,8 @@ whole transaction. Outside a transaction, each append and deletion uses its own 
 transaction, and async transactions always begin immediate. `InMemoryLogStore.transaction(work)`
 gives the same rollback in memory.
 
-`@mirk/store-postgres`, `@mirk/store-libsql` and `@mirk/store-indexeddb` do not implement the log.
+`@mirk/store-libsql` and `@mirk/store-postgres` implement the log as `adapter.log` (see their
+READMEs). `@mirk/store-indexeddb` does not implement it.
 
 ## Graph helpers
 

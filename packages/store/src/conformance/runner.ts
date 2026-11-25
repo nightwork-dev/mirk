@@ -236,16 +236,42 @@ export const CONFORMANCE_CLOCK_START_MS = 1_767_225_600_000;
 export function scenarioStoreSetup(scenario: Pick<Scenario, "store">): {
   options: { receiptRetentionMs?: number; now?: () => number };
   api: Record<string, unknown>;
+  /** The namespace every step runs under, when the scenario asks for one. */
+  namespace?: string;
+  /** The second namespace, bound as `other:<op>`. */
+  otherNamespace?: string;
 } {
-  if (scenario.store === undefined) return { options: {}, api: {} };
+  const store = scenario.store;
+  if (store === undefined) return { options: {}, api: {} };
+  const namespace = {
+    ...(store.namespace === undefined ? {} : { namespace: store.namespace }),
+    ...(store.otherNamespace === undefined ? {} : { otherNamespace: store.otherNamespace }),
+  };
+  if (store.receiptRetentionMs === undefined) return { options: {}, api: {}, ...namespace };
   let now = CONFORMANCE_CLOCK_START_MS;
   return {
-    options: { receiptRetentionMs: scenario.store.receiptRetentionMs, now: () => now },
+    options: { receiptRetentionMs: store.receiptRetentionMs, now: () => now },
     api: {
       advanceClock: (ms: number) => {
         now += ms;
         return null;
       },
     },
+    ...namespace,
   };
+}
+
+/** The store ops a scenario's steps call: the ops of `viewOf(setup.namespace)`
+ *  (the plain store when the scenario sets no namespace), plus the ops of
+ *  `viewOf(setup.otherNamespace)` as `other:<op>` when it sets a second one.
+ *  `viewOf` binds the backend's store ops to the namespace it is given, and the
+ *  caller picks the sync or async namespace wrapper. */
+export function namespacedStoreApi(
+  setup: Pick<ReturnType<typeof scenarioStoreSetup>, "namespace" | "otherNamespace">,
+  viewOf: (namespace: string | undefined) => Record<string, unknown>,
+): Record<string, unknown> {
+  const api = viewOf(setup.namespace);
+  if (setup.otherNamespace === undefined) return api;
+  for (const [name, op] of Object.entries(viewOf(setup.otherNamespace))) api[`other:${name}`] = op;
+  return api;
 }

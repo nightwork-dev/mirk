@@ -73,12 +73,25 @@ export interface Step {
   expect?: Expect;
 }
 
-/** How the scenario's store is built. Absent means the defaults. When present,
- *  the store also runs on a manual clock that starts at
+/** How the scenario's store is built. Absent means the defaults.
+ *
+ *  `receiptRetentionMs` also puts the store on a manual clock that starts at
  *  `CONFORMANCE_CLOCK_START_MS` and moves only through the `advanceClock(ms)`
- *  op, which every runner binds on the store target. */
+ *  op, which every runner binds on the store target.
+ *
+ *  `namespace` runs every step through a namespaced view of the store (a
+ *  `namespaceStore` binding), so the scenario checks what the binding forwards.
+ *  Version tokens from a namespaced view carry the namespace, so a scenario that
+ *  sets it avoids the atomic port. `otherNamespace` adds a second view, as
+ *  `other:<op>` ops. */
 export interface ScenarioStoreOptions {
-  receiptRetentionMs: number;
+  receiptRetentionMs?: number;
+  namespace?: string;
+  /** A second namespace over the same backend. Every store op is also bound to
+   *  it as `other:<op>` (`other:put`, `other:listWhereIn`), so a scenario can
+   *  assert the first namespace and this one cannot see each other. Needs
+   *  `namespace`. */
+  otherNamespace?: string;
 }
 
 export interface Scenario {
@@ -135,8 +148,13 @@ export const scenarioSchema: Record<string, unknown> = {
     store: {
       type: "object",
       additionalProperties: false,
-      required: ["receiptRetentionMs"],
-      properties: { receiptRetentionMs: { type: "integer", minimum: 1 } },
+      minProperties: 1,
+      properties: {
+        receiptRetentionMs: { type: "integer", minimum: 1 },
+        namespace: { type: "string", minLength: 1 },
+        otherNamespace: { type: "string", minLength: 1 },
+      },
+      dependentRequired: { otherNamespace: ["namespace"] },
     },
     steps: { type: "array", items: { $ref: "#/$defs/step" }, minItems: 1 },
   },

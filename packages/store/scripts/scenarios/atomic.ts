@@ -741,4 +741,28 @@ export const scenarios = [
       { op: "mutateAtomically", args: [KEYED_REQUEST], expect: { value: true } },
     ],
   }),
+
+  defineScenario({
+    id: "store/atomic/namespaced-versions-targets-and-receipts",
+    title: "a namespaced store binds atomic targets, version tokens and idempotency keys to its namespace, and another namespace cannot use or see them",
+    ports: ["atomic"],
+    store: { namespace: "app", otherNamespace: "other" },
+    steps: [
+      { op: "mutateAtomically", args: [{ conditions: [{ target: KEY_A, expected: "missing" }], operations: [{ op: "set", key: "a", value: 1 }, { op: "put", collection: "c", item: { id: "x", n: 1 } }], idempotency: { key: "job-1", outcome: { done: true } } }], expect: { value: true } },
+      { op: "getVersioned", args: [KEY_A], expect: { value: true } },
+      { op: "getVersioned", args: [RECORD_CX], expect: { value: true } },
+      { op: "mutateAtomically", args: [{ conditions: [{ target: KEY_A, expected: "missing" }], operations: [{ op: "set", key: "a", value: 1 }, { op: "put", collection: "c", item: { id: "x", n: 1 } }], idempotency: { key: "job-1", outcome: { done: true } } }], expect: { value: true } },
+      { op: "mutateAtomically", args: [{ operations: [{ op: "set", key: "different", value: 2 }], idempotency: { key: "job-1" } }], expect: { value: true } },
+      { op: "mutateAtomically", args: [{ conditions: [{ target: KEY_A, expected: "missing" }], operations: [{ op: "set", key: "a", value: 9 }] }], expect: { value: true } },
+      { op: "other:getVersioned", args: [KEY_A], expect: { value: true } },
+      { op: "other:getVersioned", args: [RECORD_CX], expect: { value: true } },
+      { op: "other:mutateAtomically", args: [{ conditions: [{ target: KEY_A, expected: "missing" }], operations: [{ op: "set", key: "a", value: "other" }], idempotency: { key: "job-1", outcome: { done: false } } }], expect: { value: true } },
+      { op: "getVersioned", args: [KEY_A], expect: { value: true } },
+      { op: "mutateAtomically", args: [{ conditions: [{ target: KEY_A, expected: "version", version: "app\u0000conformance-v1" }], operations: [{ op: "set", key: "a", value: 2 }] }], expect: { value: true } },
+      { op: "mutateAtomically", args: [{ conditions: [{ target: KEY_A, expected: "version", version: "conformance-v1" }], operations: [{ op: "set", key: "a", value: 3 }] }], expect: { throws: true } },
+      { op: "other:mutateAtomically", args: [{ conditions: [{ target: KEY_A, expected: "version", version: "app\u0000conformance-v1" }], operations: [{ op: "set", key: "a", value: 3 }] }], expect: { throws: true } },
+      { op: "get", args: ["a"], expect: { value: true } },
+      { op: "other:get", args: ["a"], expect: { value: true } },
+    ],
+  }),
 ];

@@ -92,14 +92,24 @@ function structuralProblem(value: unknown): string | null {
   }
   if (record.store !== undefined) {
     const store = record.store as Record<string, unknown> | null;
+    if (store === null || typeof store !== "object" || Array.isArray(store)) {
+      return '"store" must be an object';
+    }
+    const keys = Object.keys(store);
+    if (keys.length === 0 || keys.some((key) => !["receiptRetentionMs", "namespace", "otherNamespace"].includes(key))) {
+      return '"store" must hold only "receiptRetentionMs", "namespace" and "otherNamespace", at least one';
+    }
     if (
-      store === null ||
-      typeof store !== "object" ||
-      Object.keys(store).join() !== "receiptRetentionMs" ||
-      !Number.isSafeInteger(store.receiptRetentionMs) ||
-      (store.receiptRetentionMs as number) < 1
+      "receiptRetentionMs" in store &&
+      (!Number.isSafeInteger(store.receiptRetentionMs) || (store.receiptRetentionMs as number) < 1)
     ) {
-      return '"store" must be { "receiptRetentionMs": <positive integer> }';
+      return '"store.receiptRetentionMs" must be a positive integer';
+    }
+    if ("namespace" in store && (typeof store.namespace !== "string" || store.namespace.length === 0)) {
+      return '"store.namespace" must be a non-empty string';
+    }
+    if ("otherNamespace" in store && (typeof store.otherNamespace !== "string" || store.otherNamespace.length === 0 || !("namespace" in store))) {
+      return '"store.otherNamespace" must be a non-empty string and needs "store.namespace"';
     }
   }
   const steps = record.steps;

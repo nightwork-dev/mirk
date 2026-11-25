@@ -29,6 +29,8 @@ import {
 } from "@mirk/store/atomic";
 import { assertInValues, indexFields, whereCondition, type StatisticsRefresh, type StatisticsRefreshReason, type StoreRangeOperator } from "@mirk/store/sql";
 import { AsyncTransactionCoordinator } from "@mirk/store/transaction";
+import type { AsyncLogStore } from "@mirk/store/log";
+import { PostgresLogFacet } from "./postgres-log.js";
 
 export type PostgresAdapterErrorCode =
   | "conflicting-pool-options"
@@ -142,6 +144,8 @@ export interface PostgresFacetHost {
   readonly schema: string;
   query: Queryable["query"];
   write<T>(work: () => Promise<T>): Promise<T>;
+  /** True when the caller is inside one of the adapter's transactions. */
+  inTransaction(): boolean;
   assertOpen(): void;
 }
 
@@ -182,8 +186,8 @@ function isIndeterminateFailure(error: unknown): boolean {
 
 /**
  * PostgreSQL source adapter. `kv` implements `AsyncStore`, `AsyncStoreInQuery`,
- * `AsyncStoreIndexes` and `AsyncAtomicMutationStore`; the adapter implements
- * `AsyncStoreTransactions`.
+ * `AsyncStoreIndexes` and `AsyncAtomicMutationStore`; `log` implements
+ * `AsyncLogStore`; the adapter implements `AsyncStoreTransactions`.
  *
  * Every write, and every transaction, holds a transaction-scoped advisory lock
  * on the schema, so writers to one schema are serialized across connections
@@ -191,6 +195,8 @@ function isIndeterminateFailure(error: unknown): boolean {
  */
 export class PostgresAdapter implements AsyncStoreTransactions {
   readonly kv: PostgresStore;
+  /** The append-only log, over the same pool and transactions as `kv`. */
+  readonly log: AsyncLogStore;
   private closed = false;
   private readonly transactions: AsyncTransactionCoordinator<PoolClient>;
 
@@ -208,7 +214,7 @@ export class PostgresAdapter implements AsyncStoreTransactions {
         const client = await pool.connect();
         client.on("error", ignoreConnectionError);
         try {
-          await client.query(`BEGIN; SET LOCAL idle_in_transaction_session_timeout = ${idleTimeoutMs}`);
+          await client.query(`BEGIN ISOLATION LEVEL READ COMMITTED; SET LOCAL idle_in_transaction_session_timeout = ${idleTimeoutMs}`);
           await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [lockKey]);
         } catch (error) {
           client.removeListener("error", ignoreConnectionError);
@@ -250,14 +256,16 @@ export class PostgresAdapter implements AsyncStoreTransactions {
       query: async (text, values) =>
         this.transactions.withConnection((client) => (client ?? pool).query(text, values as unknown[])),
     };
-    facetHosts.set(this, {
+    const host: PostgresFacetHost = {
       schema,
       query: database.query,
       write: (work) => this.transactions.transaction(work),
+      inTransaction: () => this.transactions.inTransaction(),
       assertOpen: () => {
         if (this.closed) throw new PostgresAdapterError("adapter-closed", "The PostgreSQL adapter is closed.");
       },
-    });
+    };
+    facetHosts.set(this, host);
     this.kv = new PostgresStoreFacet(
       database,
       schema,
@@ -266,6 +274,9 @@ export class PostgresAdapter implements AsyncStoreTransactions {
       resolveReceiptRetention(options.receiptRetentionMs),
       options.now,
     );
+    // The log is a property of the adapter, but it reaches the adapter through the
+    // same host object the separately imported search facet uses: one seam.
+    this.log = new PostgresLogFacet(host);
   }
 
   static async open(options: PostgresAdapterOptions = {}): Promise<PostgresAdapter> {
@@ -283,12 +294,13 @@ export class PostgresAdapter implements AsyncStoreTransactions {
     if (ownsPool) pool.on("error", ignoreConnectionError);
     const adapter = new PostgresAdapter(pool, ownsPool, schema, options);
     try {
-      await adapter.transaction(() =>
-        (adapter.kv as PostgresStoreFacet).init(
+      await adapter.transaction(async () => {
+        await (adapter.kv as PostgresStoreFacet).init(
           schema,
           (options as PostgresAdapterTestOptions).versionIdentity ?? randomUUID(),
-        ),
-      );
+        );
+        await (adapter.log as PostgresLogFacet).init();
+      });
       return adapter;
     } catch (error) {
       if (ownsPool) await pool.end().catch(() => undefined);

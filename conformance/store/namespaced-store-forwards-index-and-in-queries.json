@@ -1,0 +1,287 @@
+{
+  "id": "store/namespaced-store-forwards-index-and-in-queries",
+  "title": "a namespaced store offers ensureIndex and listWhereIn over its own collections, and a second namespace cannot see or index them",
+  "ports": [
+    "kv",
+    "collection"
+  ],
+  "capabilities": [
+    "listWhereIn"
+  ],
+  "store": {
+    "namespace": "app",
+    "otherNamespace": "other"
+  },
+  "steps": [
+    {
+      "op": "ensureIndex",
+      "args": [
+        "items",
+        "n"
+      ],
+      "expect": {
+        "value": null
+      }
+    },
+    {
+      "op": "ensureIndex",
+      "args": [
+        "items",
+        [
+          "n",
+          "tag"
+        ]
+      ],
+      "expect": {
+        "value": null
+      }
+    },
+    {
+      "op": "ensureIndex",
+      "args": [
+        "items",
+        []
+      ],
+      "expect": {
+        "throws": "ensureIndex takes a field name or a non-empty list of field names."
+      }
+    },
+    {
+      "op": "put",
+      "args": [
+        "items",
+        {
+          "id": "a",
+          "n": 1,
+          "tag": "x"
+        }
+      ]
+    },
+    {
+      "op": "put",
+      "args": [
+        "items",
+        {
+          "id": "b",
+          "n": 2,
+          "tag": "y"
+        }
+      ]
+    },
+    {
+      "op": "put",
+      "args": [
+        "items",
+        {
+          "id": "c",
+          "n": 3,
+          "tag": "x"
+        }
+      ]
+    },
+    {
+      "op": "listWhereIn",
+      "args": [
+        "items",
+        "n",
+        [
+          1,
+          3
+        ]
+      ],
+      "expect": {
+        "ids": [
+          "a",
+          "c"
+        ]
+      }
+    },
+    {
+      "op": "listWhereIn",
+      "args": [
+        "items",
+        "n",
+        [
+          1,
+          2,
+          3
+        ],
+        {
+          "where": {
+            "tag": "x"
+          },
+          "sortBy": "n",
+          "sortDir": "desc",
+          "limit": 1
+        }
+      ],
+      "expect": {
+        "ids": [
+          "c"
+        ]
+      }
+    },
+    {
+      "op": "listWhereIn",
+      "args": [
+        "items",
+        "n",
+        []
+      ],
+      "expect": {
+        "value": []
+      }
+    },
+    {
+      "op": "list",
+      "args": [
+        "items",
+        {
+          "where": {
+            "n": {
+              "gte": 2
+            }
+          },
+          "sortBy": "n"
+        }
+      ],
+      "expect": {
+        "ids": [
+          "b",
+          "c"
+        ]
+      }
+    },
+    {
+      "op": "count",
+      "args": [
+        "items"
+      ],
+      "expect": {
+        "value": 3
+      }
+    },
+    {
+      "op": "set",
+      "args": [
+        "key",
+        "app value"
+      ]
+    },
+    {
+      "op": "other:ensureIndex",
+      "args": [
+        "items",
+        "n"
+      ],
+      "expect": {
+        "value": null
+      }
+    },
+    {
+      "op": "other:listWhereIn",
+      "args": [
+        "items",
+        "n",
+        [
+          1,
+          2,
+          3
+        ]
+      ],
+      "expect": {
+        "ids": []
+      }
+    },
+    {
+      "op": "other:list",
+      "args": [
+        "items"
+      ],
+      "expect": {
+        "ids": []
+      }
+    },
+    {
+      "op": "other:count",
+      "args": [
+        "items"
+      ],
+      "expect": {
+        "value": 0
+      }
+    },
+    {
+      "op": "other:has",
+      "args": [
+        "key"
+      ],
+      "expect": {
+        "value": false
+      }
+    },
+    {
+      "op": "other:put",
+      "args": [
+        "items",
+        {
+          "id": "x",
+          "n": 1,
+          "tag": "x"
+        }
+      ]
+    },
+    {
+      "op": "other:listWhereIn",
+      "args": [
+        "items",
+        "n",
+        [
+          1,
+          2,
+          3
+        ]
+      ],
+      "expect": {
+        "ids": [
+          "x"
+        ]
+      }
+    },
+    {
+      "op": "listWhereIn",
+      "args": [
+        "items",
+        "n",
+        [
+          1,
+          2,
+          3
+        ]
+      ],
+      "expect": {
+        "ids": [
+          "a",
+          "b",
+          "c"
+        ]
+      }
+    },
+    {
+      "op": "count",
+      "args": [
+        "items"
+      ],
+      "expect": {
+        "value": 3
+      }
+    },
+    {
+      "op": "other:keys",
+      "args": [],
+      "expect": {
+        "value": []
+      }
+    }
+  ]
+}

@@ -1,4 +1,12 @@
-import type { AsyncStore, StoreFilter, SyncStore } from "./types.js";
+import type {
+  AsyncStore,
+  AsyncStoreInQuery,
+  AsyncStoreIndexes,
+  StoreFilter,
+  SyncStore,
+  SyncStoreInQuery,
+  SyncStoreIndexes,
+} from "./types.js";
 import type {
   AtomicMutationRequest,
   AtomicMutationResult,
@@ -173,13 +181,41 @@ function namespaceBinding(namespace: string) {
   };
 }
 
+function hasListWhereIn(store: SyncStore): store is SyncStore & SyncStoreInQuery {
+  return typeof (store as Partial<SyncStoreInQuery>).listWhereIn === "function";
+}
+function hasEnsureIndex(store: SyncStore): store is SyncStore & SyncStoreIndexes {
+  return typeof (store as Partial<SyncStoreIndexes>).ensureIndex === "function";
+}
+function hasAsyncListWhereIn(store: AsyncStore): store is AsyncStore & AsyncStoreInQuery {
+  return typeof (store as Partial<AsyncStoreInQuery>).listWhereIn === "function";
+}
+function hasAsyncEnsureIndex(store: AsyncStore): store is AsyncStore & AsyncStoreIndexes {
+  return typeof (store as Partial<AsyncStoreIndexes>).ensureIndex === "function";
+}
+
 type Writable<T> = { -readonly [K in keyof T]: T[K] };
 
-export function namespaceStore(
-  store: SyncStore & SyncAtomicMutationStore,
-  namespace: string
-): SyncStore & SyncAtomicMutationStore;
-export function namespaceStore(store: SyncStore, namespace: string): SyncStore;
+/** What a namespaced sync store offers: the base store, plus each optional
+ *  capability the store underneath has. */
+export type NamespacedStore<S extends SyncStore> = SyncStore &
+  (S extends SyncStoreInQuery ? SyncStoreInQuery : unknown) &
+  (S extends SyncStoreIndexes ? SyncStoreIndexes : unknown) &
+  (S extends SyncAtomicMutationStore ? SyncAtomicMutationStore : unknown);
+
+/** What a namespaced async store offers: the base store, plus each optional
+ *  capability the store underneath has. */
+export type NamespacedAsyncStore<S extends AsyncStore> = AsyncStore &
+  (S extends AsyncStoreInQuery ? AsyncStoreInQuery : unknown) &
+  (S extends AsyncStoreIndexes ? AsyncStoreIndexes : unknown) &
+  (S extends AsyncAtomicMutationStore ? AsyncAtomicMutationStore : unknown);
+
+/** Bind one logical store onto a shared backing store. Each optional
+ *  capability the backing store has (`listWhereIn`, `ensureIndex`, atomic
+ *  mutation) is offered on the binding, over the namespace's own collections.
+ *  `pruneExpiredReceipts` is not: it prunes the whole backing store, so a
+ *  namespace must not call it. */
+export function namespaceStore<S extends SyncStore>(store: S, namespace: string): NamespacedStore<S>;
 export function namespaceStore(store: SyncStore, namespace: string): SyncStore {
   const ns = namespaceBinding(namespace);
   const result: SyncStore = {
@@ -202,6 +238,20 @@ export function namespaceStore(store: SyncStore, namespace: string): SyncStore {
       store.count(ns.collection(name), filter),
   };
 
+  const optional = result as SyncStore & Writable<SyncStoreInQuery & SyncStoreIndexes>;
+  if (hasListWhereIn(store)) {
+    optional.listWhereIn = <T>(
+      name: string,
+      field: string,
+      values: readonly unknown[],
+      filter?: StoreFilter
+    ): T[] => store.listWhereIn<T>(ns.collection(name), field, values, filter);
+  }
+  if (hasEnsureIndex(store)) {
+    optional.ensureIndex = (name: string, fields: string | readonly string[]): void =>
+      store.ensureIndex(ns.collection(name), fields);
+  }
+
   if (supportsAtomicMutation(store)) {
     const atomic = result as SyncStore & Writable<SyncAtomicMutationStore>;
     // A namespaced handle is a binding, not a backend: it enforces exactly what
@@ -219,14 +269,10 @@ export function namespaceStore(store: SyncStore, namespace: string): SyncStore {
 
 /** The awaitable twin of {@link namespaceStore}: the same physical keys,
  *  collections and namespaced version tokens over an {@link AsyncStore}. */
-export function namespaceAsyncStore(
-  store: AsyncStore & AsyncAtomicMutationStore,
+export function namespaceAsyncStore<S extends AsyncStore>(
+  store: S,
   namespace: string
-): AsyncStore & AsyncAtomicMutationStore;
-export function namespaceAsyncStore(
-  store: AsyncStore,
-  namespace: string
-): AsyncStore;
+): NamespacedAsyncStore<S>;
 export function namespaceAsyncStore(
   store: AsyncStore,
   namespace: string
@@ -252,6 +298,20 @@ export function namespaceAsyncStore(
     count: (name: string, filter?: StoreFilter): Promise<number> =>
       store.count(ns.collection(name), filter),
   };
+
+  const optional = result as AsyncStore & Writable<AsyncStoreInQuery & AsyncStoreIndexes>;
+  if (hasAsyncListWhereIn(store)) {
+    optional.listWhereIn = <T>(
+      name: string,
+      field: string,
+      values: readonly unknown[],
+      filter?: StoreFilter
+    ): Promise<T[]> => store.listWhereIn<T>(ns.collection(name), field, values, filter);
+  }
+  if (hasAsyncEnsureIndex(store)) {
+    optional.ensureIndex = (name: string, fields: string | readonly string[]): Promise<void> =>
+      store.ensureIndex(ns.collection(name), fields);
+  }
 
   if (supportsAsyncAtomicMutation(store)) {
     const atomic = result as AsyncStore & Writable<AsyncAtomicMutationStore>;

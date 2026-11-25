@@ -1,7 +1,9 @@
 import type { SqliteMigrationResult } from "@mirk/store/sql";
 import type { Client } from "@libsql/client";
 import type { AfterCommitNotify, AsyncStoreTransactions } from "@mirk/store";
+import type { AsyncLogStore } from "@mirk/store/log";
 import type { AsyncVectorStore } from "@mirk/store/vector";
+import { LibsqlLogFacet } from "./libsql-log.js";
 import { ensureMirkRegistry } from "./libsql-format.js";
 import { LibsqlVectorFacet } from "./libsql-vector.js";
 import {
@@ -32,12 +34,14 @@ export { localWriterCount } from "./libsql-locks.js";
 
 /** Multi-capability libSQL source adapter. The concrete entry point supplies the
  *  client factory so this shared core has no runtime dependency on a driver.
- *  Open once via the static `openWithFactory`; use `.kv` and/or `.vector` — both
- *  ride the same connection. */
+ *  Open once via the static `openWithFactory`; use `.kv`, `.vector` and/or `.log` —
+ *  all ride the same connection. */
 export class LibsqlAdapterCore implements AsyncStoreTransactions {
   migrationResult!: SqliteMigrationResult;
   readonly kv: LibsqlKvStore;
   readonly vector: AsyncVectorStore;
+  /** The append-only log, over the same connection and transactions as `.kv`. */
+  readonly log: AsyncLogStore;
   private readonly client: Client;
   private readonly ownsClient: boolean;
   private readonly database: LibsqlDatabase;
@@ -68,6 +72,7 @@ export class LibsqlAdapterCore implements AsyncStoreTransactions {
       resolveReceiptRetention(opts.receiptRetentionMs),
       opts.now,
     );
+    this.log = new LibsqlLogFacet(this.database, names);
     this.vector = new LibsqlVectorFacet(
       this.database,
       opts.tablePrefix ?? "",
@@ -76,8 +81,8 @@ export class LibsqlAdapterCore implements AsyncStoreTransactions {
     );
   }
 
-  /** Run short, database-only work in one write transaction. Every `.kv` and
-   *  `.vector` call inside `work` joins it; a nested call is a savepoint.
+  /** Run short, database-only work in one write transaction. Every `.kv`,
+   *  `.vector` and `.log` call inside `work` joins it; a nested call is a savepoint.
    *  Writers to the database run one at a time, so do network or other slow
    *  work before or after, never inside. A server may end a transaction that
    *  is held too long; it then fails with `transaction-expired`. */
@@ -105,7 +110,7 @@ export class LibsqlAdapterCore implements AsyncStoreTransactions {
     return this.database.statistics.last;
   }
 
-  /** Close the underlying connection (shared by both facets). No-op for a client
+  /** Close the underlying connection (shared by every facet). No-op for a client
    *  the caller passed in via `opts.client`. */
   close(): void {
     this.database.close();

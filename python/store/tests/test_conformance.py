@@ -16,6 +16,7 @@ import pytest
 from mirk.store import InMemoryStore, SqliteStore
 from mirk.store.conformance import (
     ClockedStore,
+    NamespacedTarget,
     Scenario,
     StepOutcome,
     TargetUnavailableError,
@@ -28,6 +29,7 @@ from mirk.store.conformance import (
     resolve_target,
     run_scenario,
     run_step,
+    scenario_namespaces,
     scenario_port,
     scenario_store_options,
     validate_scenarios,
@@ -112,6 +114,9 @@ def test_scenario(scenario: Scenario, backend: str) -> None:
         except TargetUnavailableError as exc:
             SKIPPED.append((port, scenario.id, backend))
             pytest.skip(f"no target for port {port!r}: {exc}")
+        namespace, other_namespace = scenario_namespaces(scenario)
+        if namespace is not None:
+            target = NamespacedTarget(target, namespace, other_namespace)
         failures = run_scenario(target if clock is None else ClockedStore(target, clock), scenario)
     finally:
         if target is not store:

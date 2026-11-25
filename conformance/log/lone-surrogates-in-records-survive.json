@@ -1,0 +1,64 @@
+{
+  "id": "log/lone-surrogates-in-records-survive",
+  "title": "a lone surrogate in a record string or key comes back as it was appended, not as U+FFFD",
+  "ports": [
+    "log"
+  ],
+  "capabilities": [],
+  "steps": [
+    {
+      "op": "append",
+      "args": [
+        "s",
+        {
+          "v": "\ud800",
+          "\udc00k": [
+            "x\udbffy"
+          ]
+        }
+      ],
+      "expect": {
+        "value": 1
+      }
+    },
+    {
+      "op": "get",
+      "args": [
+        "s",
+        1
+      ],
+      "expect": {
+        "value": {
+          "generation": 1,
+          "sequence": 1,
+          "record": {
+            "v": "\ud800",
+            "\udc00k": [
+              "x\udbffy"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "op": "list",
+      "args": [
+        "s"
+      ],
+      "expect": {
+        "value": [
+          {
+            "generation": 1,
+            "sequence": 1,
+            "record": {
+              "v": "\ud800",
+              "\udc00k": [
+                "x\udbffy"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
