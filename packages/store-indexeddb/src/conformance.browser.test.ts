@@ -1,7 +1,8 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { compareExpect } from "../../store/src/conformance/compare.js";
 import type { Expect, Scenario, Step } from "../../store/src/conformance/format.js";
-import { executeStep, scenarioStoreSetup, targetKindFor } from "../../store/src/conformance/runner.js";
+import { namespaceAsyncStore } from "../../store/src/namespace.js";
+import { executeStep, namespacedStoreApi, scenarioStoreSetup, targetKindFor } from "../../store/src/conformance/runner.js";
 import { openIndexedDbAdapter } from "./index.js";
 
 declare global {
@@ -82,8 +83,13 @@ describe("conformance corpus on IndexedDB", () => {
       const dbName = `mirk-conformance-${crypto.randomUUID()}`;
       const setup = scenarioStoreSetup(scenario);
       const adapter = await openIndexedDbAdapter({ dbName, versionIdentity: CONFORMANCE_VERSION_IDENTITY, ...setup.options });
-      const api: Record<string, unknown> = { ...setup.api };
-      for (const name of STORE_METHODS) api[name] = adapter[name].bind(adapter);
+      const view = (namespace: string | undefined): Record<string, unknown> => {
+        const store = (namespace === undefined ? adapter : namespaceAsyncStore(adapter, namespace)) as unknown as Record<string, ((...args: unknown[]) => unknown) | undefined>;
+        const methods: Record<string, unknown> = {};
+        for (const name of STORE_METHODS) if (typeof store[name] === "function") methods[name] = store[name]!.bind(store);
+        return methods;
+      };
+      const api: Record<string, unknown> = { ...namespacedStoreApi(setup, view), ...setup.api };
       try {
         for (const [index, step] of (scenario.steps as Step[]).entries()) {
           const outcome = await executeStep({ kind: "store", api }, step);
