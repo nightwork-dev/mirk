@@ -48,6 +48,7 @@ still open.
 | MR-36 | Injected coordinator clock and scheduling | TypeScript and Python coordination | unreleased |
 | MR-37 | Keyed durable queue items, indexed lookup, and claim renewal | `@mirk/queue`, `mirk-queue` | unreleased |
 | MR-38 | Append-only log on libSQL | `@mirk/store-libsql` (`adapter.log`) | unreleased |
+| MR-39 | Append-only log on PostgreSQL, gapless under concurrent writers | `@mirk/store-postgres` (`adapter.log`) | unreleased |
 
 "Shipped" means implemented and tested on the default branch. "Unreleased" means that
 the source and tests contain the feature without a release entry for it yet. Published
@@ -86,7 +87,7 @@ silently scanning the collection") fails if search falls back.
 
 Proposed as an addressable no-drop inbox: an append log plus delivery status. The storage-only part
 now exists as `@mirk/store/log`, an append-only log of JSON records with per-stream sequences and no
-gaps among committed appends, in memory, both SQLite adapters, libSQL, and the Python port. Readers can carry a generation and sequence cursor; deleting and recreating a stream invalidates its old cursor.
+gaps among committed appends, in memory, both SQLite adapters, libSQL, PostgreSQL, and the Python port. Readers can carry a generation and sequence cursor; deleting and recreating a stream invalidates its old cursor.
 Persisted consumer offsets, acknowledgement, delivery status, and wake-up remain outside this primitive, as for MR-02.
 
 ## Closed

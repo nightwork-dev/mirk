@@ -7,6 +7,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { compareExpect } from "../../store/src/conformance/compare.js";
 import { executeStep, scenarioStoreSetup, targetKindFor } from "../../store/src/conformance/runner.js";
+import { asyncLogApi } from "../../store/src/conformance/async-log-target.js";
+import { recordHistoryApi } from "../../store/src/conformance/record-history-target.js";
 import { namespaceAsyncStore } from "../../store/src/namespace.js";
 import type { Scenario } from "../../store/src/conformance/format.js";
 import { PostgresAdapter, type PostgresAdapterTestOptions } from "./postgres-adapter.js";
@@ -25,9 +27,16 @@ function scenarioPaths(directory: string): string[] {
     .sort();
 }
 
-const scenarios = scenarioPaths(corpusRoot).map(
-  (path) => ({ file: relative(corpusRoot, path), ...JSON.parse(readFileSync(path, "utf8")) }) as Scenario & { file: string },
-);
+const logCorpusRoot = fileURLToPath(new URL("../../../conformance/log/", import.meta.url));
+
+function loadScenarios(root: string): (Scenario & { file: string })[] {
+  return scenarioPaths(root).map(
+    (path) => ({ file: relative(root, path), ...JSON.parse(readFileSync(path, "utf8")) }) as Scenario & { file: string },
+  );
+}
+
+const scenarios = loadScenarios(corpusRoot);
+const logScenarios = loadScenarios(logCorpusRoot);
 
 const METHODS = [
   "get", "set", "has", "delete", "keys",
@@ -85,6 +94,47 @@ describePostgres("PostgreSQL replays the store conformance corpus", () => {
       try {
         for (const [index, step] of scenario.steps.entries()) {
           const outcome = await executeStep({ kind: "store", api }, step);
+          if (step.expect === undefined) {
+            expect(outcome.ok, `${scenario.id} step ${index} (${step.op}) threw ${outcome.ok ? "" : outcome.message}`).toBe(true);
+            continue;
+          }
+          const diff = compareExpect(step.expect, outcome);
+          expect(diff, `${scenario.id} step ${index} (${step.op}): ${diff}`).toBeNull();
+        }
+      } finally {
+        await adapter.close();
+      }
+    });
+  }
+});
+
+describePostgres("PostgreSQL replays the log conformance corpus", () => {
+  let pool: Pool;
+  const schemas: string[] = [];
+
+  beforeAll(() => {
+    pool = new Pool({ connectionString, max: 4 });
+  });
+  afterAll(async () => {
+    for (const schema of schemas) await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+    await pool.end();
+  });
+
+  it("reads the whole log corpus", () => {
+    expect(logScenarios.length).toBeGreaterThan(10);
+  });
+
+  for (const scenario of logScenarios) {
+    it(scenario.id, async () => {
+      expect(targetKindFor(scenario.ports)).toBe("log");
+      const schema = `mirk_conformance_${randomUUID().replaceAll("-", "")}`;
+      schemas.push(schema);
+      const options: PostgresAdapterTestOptions = { pool, schema, versionIdentity: "conformance" };
+      const adapter = await PostgresAdapter.open(options);
+      const api = { ...asyncLogApi(adapter.log, adapter), ...recordHistoryApi(adapter.kv, adapter.log, adapter) };
+      try {
+        for (const [index, step] of scenario.steps.entries()) {
+          const outcome = await executeStep({ kind: "log", api }, step);
           if (step.expect === undefined) {
             expect(outcome.ok, `${scenario.id} step ${index} (${step.op}) threw ${outcome.ok ? "" : outcome.message}`).toBe(true);
             continue;

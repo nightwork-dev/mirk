@@ -166,6 +166,42 @@ export function asyncLogContract(name: string, options: LogContractOptions): voi
       });
     });
 
+    it("finish without a deadlock when transactions, new streams, deletions and appends mix", async () => {
+      await withDatabase(4, async (handles) => {
+        const streams = ["a", "b", "c", "d", "e", "f"];
+        await Promise.all(
+          handles.map(async (handle, writer) => {
+            let state = writer + 1;
+            const next = (n: number): number => {
+              state = (state * 1103515245 + 12345) % 2147483648;
+              return state % n;
+            };
+            for (let i = 0; i < 60; i += 1) {
+              const pick = () => streams[next(streams.length)]!;
+              const kind = next(10);
+              if (kind < 4) await handle.log.append(pick(), { writer, i });
+              else if (kind < 7) {
+                await handle.transaction(async () => {
+                  await handle.log.append(pick(), { writer, i, a: true });
+                  await handle.log.append(pick(), { writer, i, b: true });
+                });
+              } else if (kind < 8) await handle.log.deleteStream(pick());
+              else if (kind < 9) await rolledBack(handle, async () => {
+                await handle.log.append(pick(), { writer, i });
+                await handle.log.deleteStream(pick());
+              });
+              else await handle.log.list(pick());
+            }
+          }),
+        );
+        for (const stream of streams) {
+          const entries = await handles[0]!.log.list(stream);
+          expect(entries.map((entry) => entry.sequence), stream).toEqual(gapless(entries.length));
+          expect(await handles[1]!.log.lastSequence(stream), stream).toBe(entries.length);
+        }
+      });
+    });
+
     it("stay coherent when one writer deletes the stream while others append", async () => {
       await withDatabase(4, async (handles) => {
         const [deleter, ...appenders] = handles as [LogContractHandle, ...LogContractHandle[]];

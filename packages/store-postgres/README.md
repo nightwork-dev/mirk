@@ -1,7 +1,7 @@
 # @mirk/store-postgres
 
 > **Mirk's records in PostgreSQL, shared by every process that needs them.** Key-values,
-> collections, atomic writes, and transactions, with many hosts at once.
+> collections, atomic writes, transactions and an append-only log, with many hosts at once.
 
 ## Why
 
@@ -16,7 +16,7 @@ runs unchanged against a shared database.
 What you give up compared with the SQLite file in `@mirk/store`:
 
 - **Every call is async.**
-- **Only key-values and collections.** No vectors, no full-text search, no links.
+- **Key-values, collections and a log.** No vectors, no full-text search, no links.
 - **Writes to one schema are serialized.** Every write holds a schema-wide lock until it commits.
 - **You run a Postgres server**, and the role needs permission to create the adapter's tables.
 
@@ -70,6 +70,7 @@ npm install @mirk/store-postgres
 | Full-text search | no | PostgreSQL full-text search is not used |
 | Atomic writes | yes | `AsyncAtomicMutationStore`: versioned reads and declarative atomic mutations with idempotent receipts |
 | Transactions | yes | the adapter implements `AsyncStoreTransactions`: `transaction()` and `afterCommit()` |
+| Append-only log | yes | `postgres.log` implements `AsyncLogStore` (see [Append-only log](#append-only-log)) |
 
 ### Where it differs from the reference
 
@@ -82,6 +83,7 @@ ordering, and counting (see [Contract semantics](#contract-semantics)). The diff
 - The atomic request limits default to the portable remote limits (`DEFAULT_ATOMIC_LIMITS`), not
   the in-process ones. Override them with the `atomicLimits` option.
 - No vectors or search.
+- A log stream name cannot contain U+0000 or a lone surrogate (see [Append-only log](#append-only-log)).
 
 The adapter replays the shared store conformance corpus, including the atomic scenarios. Its test
 suite names each skipped scenario with one of the differences above.
@@ -117,6 +119,10 @@ mirk.atomic_receipts(key text primary key, request_digest text not null, result 
                     created_at bigint)  -- milliseconds since the epoch, indexed
 mirk.atomic_state(id integer primary key, identity text not null)
 mirk.atomic_versions  -- sequence
+mirk.log(stream text, sequence bigint, record text, primary key (stream, sequence))
+mirk.log_streams(stream text primary key, generation bigint not null unique,
+                 last_sequence bigint not null)
+mirk.log_generation(id integer primary key, value bigint not null)
 ```
 
 Opening an adapter adds the `version` columns to tables created by an earlier release and gives
@@ -256,6 +262,76 @@ holds.
 An adapter that owns its pool listens for connection errors, so a session the server ends cannot
 crash the process. If you pass your own `pool`, attach a `pool.on("error", …)` listener as
 node-postgres recommends.
+
+### Append-only log
+
+`postgres.log` is the [`AsyncLogStore`](../store/README.md#append-only-log) of `@mirk/store/log`:
+per-stream sequences that start at 1 and have no gaps among committed appends, generation and
+sequence cursors, and whole-stream deletion. It passes the same shared scenarios as the in-memory
+and SQLite logs, and a suite that appends from several connections at once.
+
+```ts
+const seq = await postgres.log.append("jobs/42", { event: "queued" }); // 1
+const { generation } = (await postgres.log.lastCursor("jobs/42"))!;
+await postgres.log.list("jobs/42", { after: { generation, sequence: seq }, limit: 100 });
+
+// A record and its history commit together or not at all.
+await postgres.transaction(async () => {
+  await postgres.kv.put("jobs", { id: "42", state: "running" });
+  await postgres.log.append("jobs/42", { event: "started" });
+});
+```
+
+**How a stream has no gaps, with many writers on many hosts.** Each stream has one row in
+`log_streams` that holds its generation and its highest sequence. An append is one statement: it
+adds one to that counter and inserts the record under the number it returns. The `UPDATE` takes the
+row's lock, and the lock lasts until the transaction ends. A second append to the same stream waits
+for it, then reads the counter the first one committed (under `READ COMMITTED`, PostgreSQL re-reads
+a row it waited for). An append that rolls back undoes the counter and the record together, so its
+number goes to the next append. A PostgreSQL sequence would not do this: `nextval` is not
+transactional, so a rolled-back append would leave a hole.
+
+Creating a stream and deleting one first take the schema's advisory lock, the same lock every
+`kv` write and transaction takes. Every operation that holds more than one lock takes the schema
+lock first. An append to a stream that exists takes only that stream's row lock. No two operations
+can wait on each other in a cycle, so there is no deadlock, and the test suite mixes transactions,
+new streams, deletions and appends from four connections to check it. `deleteStream` removes the
+stream row first and the records in a second statement, so it also removes what an append that was
+waiting for the row committed before it.
+
+Inside `postgres.transaction(work)` an append joins the caller's transaction, and keeps its stream's
+row lock until the transaction ends. Reads (`get`, `list`, `lastCursor`, `lastSequence`) take no
+lock; each is one statement, so a `list` never mixes two incarnations of a stream.
+
+**What it costs.** One round trip per append to a stream that exists. The first append to a new
+stream takes about nine (counted from the code): the update that finds no stream, then a transaction
+that takes the schema lock, creates the stream and inserts the record. Appends to one stream run one at a time, each for as long as its commit
+takes. Appends to different streams run in parallel. Measured on a laptop with PostgreSQL 17 over
+loopback, with each commit flushed to disk and 140-byte records
+([benchmark](../../docs/benchmarks/postgres-log-append.md)):
+
+| Case | Appends per second |
+| --- | --- |
+| one stream, one writer | 195 |
+| one stream, 32 writers | 208 |
+| 32 streams, 32 writers | 3,156 |
+| 32 streams, each append in `postgres.transaction` (schema lock) | 207 |
+| 100 appends in one transaction | 7,600 |
+
+A stream's rate is about one over the commit time, so batch appends to one hot stream in a
+transaction, or spread load over streams. Do not wrap standalone appends in `postgres.transaction`;
+that takes the schema lock and serializes every stream.
+
+**Stream names.** PostgreSQL text holds no U+0000, and the driver turns a lone surrogate into
+U+FFFD, which would make two names one. `append`, `get`, `list`, `deleteStream`, `lastCursor` and
+`lastSequence` refuse such a name with `LogInputError` (`invalid-stream`). The in-memory and SQLite
+logs accept them.
+
+**Records are stored as text, not `jsonb`.** A record comes back as it was appended: key order,
+number spelling and `\u0000` inside a string are kept, as in SQLite.
+
+**An append that fails because the connection broke may or may not have been applied.** Read the
+stream's last cursor before you append again.
 
 ### Not supported
 
