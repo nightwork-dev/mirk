@@ -7,7 +7,8 @@ import { createNodeEngines } from "@surrealdb/node";
 import { describe, expect, it } from "vitest";
 
 import { compareExpect } from "../../store/src/conformance/compare.js";
-import { executeStep, targetKindFor } from "../../store/src/conformance/runner.js";
+import { executeStep, namespacedStoreApi, scenarioStoreSetup, targetKindFor } from "../../store/src/conformance/runner.js";
+import { namespaceAsyncStore } from "../../store/src/namespace.js";
 import { SurrealConnection } from "../src/index.js";
 import { SurrealStoreAdapter } from "../src/store.js";
 
@@ -92,7 +93,11 @@ async function openStore() {
   return { client, connection, store };
 }
 
-function bindStore(store) {
+function bindStore(store, setup) {
+  return namespacedStoreApi(setup, (namespace) => bindView(namespace === undefined ? store : namespaceAsyncStore(store, namespace)));
+}
+
+function bindView(store) {
   const api = {};
   for (const methods of [...Object.values(PORT_METHODS), ...Object.values(CAPABILITY_METHODS)]) {
     for (const name of methods) {
@@ -118,7 +123,7 @@ describe("Surreal store conformance corpus", () => {
       expect(unsupportedNeeds(scenario), `${scenario.id}: unsupported ports or capabilities`).toEqual([]);
       expect(targetKindFor(scenario.ports)).toBe("store");
       const { client, connection, store } = await openStore();
-      const api = bindStore(store);
+      const api = bindStore(store, scenarioStoreSetup(scenario));
 
       try {
         for (const [index, step] of scenario.steps.entries()) {
