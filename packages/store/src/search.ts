@@ -17,5 +17,15 @@ export { toAsyncSearch } from "./search/to-async-search.js";
 export { tokenize, sanitizeFtsQuery } from "./search/tokenize.js";
 export { SearchInputError } from "./search/fields.js";
 export type { SearchInputErrorCode } from "./search/fields.js";
+// Document and weight validation, shared with source adapters so every backend
+// accepts and rejects the same input.
+export {
+  DEFAULT_SEARCH_FIELD,
+  assertSameSearchFields,
+  assertValidFieldWeightValues,
+  fieldWeightsFor,
+  normalizeSearchDocument,
+} from "./search/fields.js";
+export type { NormalizedSearchFields } from "./search/fields.js";
 // The canonical exact-match meta filter — the same definition /vector exports.
 export { matchesWhere } from "./vector/filter.js";

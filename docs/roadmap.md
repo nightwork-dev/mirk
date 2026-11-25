@@ -21,7 +21,7 @@ still open.
 | MR-10  | Durable artifact substrate                                | `@mirk/artifact`                     | shipped       |
 | MR-11  | Markdown and YAML-headmatter store                        | `@mirk/store-markdown`               | shipped       |
 | MR-12  | PostgreSQL async store adapter                            | `@mirk/store-postgres`               | shipped       |
-| MR-13  | PostgreSQL native full-text facet                         | `@mirk/store-postgres/search`        | proposed      |
+| MR-13  | PostgreSQL native full-text facet                         | `@mirk/store-postgres/search`        | unreleased    |
 | MR-14  | PostgreSQL pgvector facet                                 | `@mirk/store-postgres/vector`        | proposed      |
 | MR-15  | Shared logical namespaces and bounded SQLite writer waits | `@mirk/store`                        | shipped       |
 | MR-16  | Backend-neutral atomic mutation capabilities              | `@mirk/store/atomic`                 | shipped       |
@@ -53,12 +53,6 @@ the source and tests contain the feature without a release entry for it yet. Pub
 versions and release history are listed in [`CHANGELOG.md`](../CHANGELOG.md).
 
 ## Open
-
-### MR-13 · PostgreSQL native full-text search facet
-
-A separately imported async search facet over the `@mirk/store-postgres` pool using `tsvector`,
-`tsquery`, and GIN indexes. It lands only when field weighting, filtering, ranking order, updates,
-removals, and empty-query behavior meet the existing search contract.
 
 ### MR-14 · PostgreSQL pgvector facet
 

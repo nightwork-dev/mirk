@@ -296,6 +296,11 @@ same ones. `text` and `fields: { text }` are the same single-field schema, kept 
 compatibility. Remote search backends implement `AsyncSearchStore` directly; local sync backends
 are lifted with `toAsyncSearch`.
 
+PostgreSQL has its own search facet, [`@mirk/store-postgres/search`](../store-postgres#full-text-search),
+which replays the same scenarios. Adapter authors can reuse the document and weight checks that every
+backend shares: `normalizeSearchDocument`, `assertSameSearchFields`, `assertValidFieldWeightValues`
+and `fieldWeightsFor`, exported from `@mirk/store/search`.
+
 ## Append-only log
 
 `LogStore` keeps immutable JSON records in named streams, numbered from 1 with no gaps. Use it for

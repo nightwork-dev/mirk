@@ -122,7 +122,7 @@ the same async shape.
 | Records that people edit as Markdown files | `@mirk/store-markdown`                     | key-values and collections              |
 | Storage in the browser                     | `@mirk/store-indexeddb`                    | key-values and collections              |
 | A hosted SQLite database (Turso, `sqld`)   | `@mirk/store-libsql`                       | key-values, collections, vectors, transactions |
-| Many processes writing at once             | `@mirk/store-postgres`                     | key-values, collections, transactions   |
+| Many processes writing at once             | `@mirk/store-postgres`                     | key-values, collections, search, transactions |
 | SurrealDB, embedded or remote              | `@mirk/surreal`                            | key-values, collections, vectors, links |
 | A dedicated vector database                | `@mirk/vector-qdrant`                      | vectors                                 |
 

@@ -16,7 +16,7 @@ runs unchanged against a shared database.
 What you give up compared with the SQLite file in `@mirk/store`:
 
 - **Every call is async.**
-- **Only key-values and collections.** No vectors, no full-text search, no links.
+- **Key-values, collections and full-text search.** No vectors, no links.
 - **Writes to one schema are serialized.** Every write holds a schema-wide lock until it commits.
 - **You run a Postgres server**, and the role needs permission to create the adapter's tables.
 
@@ -67,7 +67,7 @@ npm install @mirk/store-postgres
 | Key-values | yes | `postgres.kv` implements `AsyncStore` |
 | Collections | yes | same facet, plus the optional `AsyncStoreInQuery` (`listWhereIn`) and `AsyncStoreIndexes` (`ensureIndex`) capabilities |
 | Vectors | no | pgvector is not used |
-| Full-text search | no | PostgreSQL full-text search is not used |
+| Full-text search | yes | `@mirk/store-postgres/search`: `AsyncSearchStore` on `tsvector`, `tsquery` and a GIN index; see [Full-text search](#full-text-search) |
 | Atomic writes | yes | `AsyncAtomicMutationStore`: versioned reads and declarative atomic mutations with idempotent receipts |
 | Transactions | yes | the adapter implements `AsyncStoreTransactions`: `transaction()` and `afterCommit()` |
 
@@ -81,10 +81,104 @@ ordering, and counting (see [Contract semantics](#contract-semantics)). The diff
 - Lone surrogates cannot be stored in `jsonb`.
 - The atomic request limits default to the portable remote limits (`DEFAULT_ATOMIC_LIMITS`), not
   the in-process ones. Override them with the `atomicLimits` option.
-- No vectors or search.
+- No vectors.
 
 The adapter replays the shared store conformance corpus, including the atomic scenarios. Its test
 suite names each skipped scenario with one of the differences above.
+
+## Full-text search
+
+`@mirk/store-postgres/search` is a separately imported `AsyncSearchStore` over the adapter's pool.
+Matching uses `tsvector`, `tsquery` and a GIN index. Ranking is the same bm25 as the in-memory
+reference, so the same documents come back in the same order.
+
+```ts
+import { PostgresAdapter } from "@mirk/store-postgres";
+import { PostgresSearch } from "@mirk/store-postgres/search";
+
+const postgres = await PostgresAdapter.open({ connectionString: process.env.DATABASE_URL });
+const search = await PostgresSearch.open(postgres);
+
+// One transaction covers the record and its index entry.
+await postgres.transaction(async () => {
+  await postgres.kv.put("notes", { id: "n1", title: "Invoice" });
+  await search.index("notes", { id: "n1", fields: { title: "Invoice", body: "Send the October invoice" }, meta: { owner: "ana" } });
+});
+
+await search.search("notes", "invoice", { fieldWeights: { title: 4, body: 1 }, filter: { where: { owner: "ana" } }, limit: 5 });
+// [{ id: "n1", score: 0.0000012, meta: { owner: "ana" } }]
+```
+
+`PostgresSearch.open(adapter)` creates two tables in the adapter's schema if they are missing, so the
+role needs permission to create them, as for the adapter's own tables. It is not exported from the
+package root, so an app that does not search never loads it.
+
+### Search contract
+
+The shared search scenarios (`conformance/search`) replay against this facet, so these hold as they do
+for `@mirk/store/search`:
+
+- **Tokens.** The text is lowercased and split into runs of Unicode letters and digits. A dot, an
+  apostrophe or an underscore separates tokens: `v1.2` is `v1` and `2`. The query goes through the
+  same tokenizer.
+- **Matching.** A document matches when it holds at least one query term in any field (OR). A field
+  with weight 0 still matches and adds nothing to the score.
+- **Query text is words.** Every character that is not a letter or digit is a separator, so `&`,
+  `|`, `!`, `:*`, `<->`, quotes, parentheses and backslashes never reach PostgreSQL as syntax. An
+  empty, blank or punctuation-only query returns `[]`.
+- **Ranking.** bm25 with k1 = 1.2 and b = 0.75, field weights applied to term counts, and a floor of
+  1e-6 on a non-positive idf. A term in every document still ranks the shorter document first. A repeated
+  query term counts each time, as in the reference. Scores equal the reference's to eight
+  decimal places; the contract pins order, not score.
+- **Ties** break by id in Unicode code point order, whatever the database collation.
+- **Filter.** `filter.where` keeps documents whose `meta` equals every listed value at the top level.
+  A document with no meta never matches a non-empty filter. The filter applies before `limit`.
+  `sortBy`, `sortDir` and `offset` are ignored.
+- **Limit** defaults to 10. `Infinity` returns every match. Negative and non-finite numbers throw
+  `PostgresRangeError`; a fraction is truncated.
+- **Fields.** The first document indexed into a collection fixes its field names; a document with
+  different names throws `SearchInputError`. A weight that names an unknown field, or is negative
+  or not finite, throws; a bad weight value throws even for a collection that was never indexed.
+- **Writes.** `index` replaces by id, `indexMany` is one transaction, and `remove` reports whether the
+  document existed. Inside `postgres.transaction`, search calls join the transaction like `kv` calls
+  and roll back with it. Every write takes the schema lock, as `kv` writes do.
+
+### Physical model
+
+```sql
+mirk.search_collections(collection text primary key, fields text[], doc_count bigint, total_length bigint)
+mirk.search_docs(collection text, id text, meta jsonb, doc_length integer,
+                 frequencies jsonb,   -- {"term": [count in each field]}
+                 vector tsvector,     -- distinct lexemes, GIN-indexed
+                 primary key (collection, id))
+```
+
+Mirk tokenizes in JavaScript and sends finished lexemes, so PostgreSQL's own parser, its text
+search configuration and the database locale play no part. A search builds its `tsquery` from bound
+parameters with `quote_literal`; no query text is concatenated into SQL. `doc_count` and
+`total_length` change in the same statement as the document, so bm25 never reads stale statistics.
+The facet keeps the original text nowhere: only lexemes and counts are stored.
+
+### Where search differs from the reference
+
+The in-memory store is the reference for tokens; SQLite's FTS5 is the other implementation.
+
+- **Accents are not folded.** FTS5's `unicode61` folds diacritics, so on SQLite `cafe` finds `café`
+  and `ecole` finds `ÉCOLE`. In memory and on PostgreSQL they do not. (The shared tokenizer has never
+  folded; the conformance scenarios avoid the case.)
+- **Other tokenizer edge cases.** FTS5 treats a private-use character as a letter, so on SQLite
+  `a\uE000b` is one token; here it is two.
+- **Long tokens.** A token is cut to 500 code points, in documents and in queries.
+- **At most 1024 query terms** count; later ones are ignored.
+- **Metadata is `jsonb`.** Key order inside `meta` is not kept, filter equality on nested objects
+  ignores key order, `\u0000` and lone surrogates cannot be stored in `meta`, and ids and
+  collection names cannot hold `\u0000`.
+- **A document's distinct terms must fit in about 1 MB** (PostgreSQL's `tsvector` limit; about
+  90,000 distinct ten-character terms). A larger document throws PostgreSQL's error and the whole
+  `indexMany` call rolls back. Repeated terms cost nothing extra.
+- **Negative limits throw** instead of dropping trailing results as SQLite's slice does.
+- **Scores** agree with the reference to eight decimal places, not bit for bit, because PostgreSQL
+  computes the logarithm.
 
 ## Connection and ownership
 
@@ -260,7 +354,7 @@ node-postgres recommends.
 ### Not supported
 
 - `LISTEN`/`NOTIFY` change streams.
-- PostgreSQL full-text search or pgvector facets.
+- A pgvector facet.
 - Schema migrations beyond the idempotent provisioning above.
 
 ## License

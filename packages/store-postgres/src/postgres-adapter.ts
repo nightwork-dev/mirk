@@ -135,6 +135,25 @@ interface Queryable {
   ): Promise<QueryResult<R>>;
 }
 
+/** What a separately imported facet needs from an open adapter: queries that
+ *  join the caller's transaction, and a write wrapper that takes the schema
+ *  lock. Not part of the public API. */
+export interface PostgresFacetHost {
+  readonly schema: string;
+  query: Queryable["query"];
+  write<T>(work: () => Promise<T>): Promise<T>;
+  assertOpen(): void;
+}
+
+const facetHosts = new WeakMap<PostgresAdapter, PostgresFacetHost>();
+
+/** The host of an open adapter, for facets under `@mirk/store-postgres/*`. */
+export function facetHostOf(adapter: PostgresAdapter): PostgresFacetHost {
+  const host = facetHosts.get(adapter);
+  if (host === undefined) throw new TypeError("Expected an open PostgresAdapter.");
+  return host;
+}
+
 type PostgresStore = AsyncStore & AsyncStoreInQuery & AsyncStoreIndexes & AsyncAtomicMutationStore & AsyncReceiptPruning;
 
 /** Transport failures after which a COMMIT may or may not have taken effect. */
@@ -228,6 +247,14 @@ export class PostgresAdapter implements AsyncStoreTransactions {
       query: async (text, values) =>
         this.transactions.withConnection((client) => (client ?? pool).query(text, values as unknown[])),
     };
+    facetHosts.set(this, {
+      schema,
+      query: database.query,
+      write: (work) => this.transactions.transaction(work),
+      assertOpen: () => {
+        if (this.closed) throw new PostgresAdapterError("adapter-closed", "The PostgreSQL adapter is closed.");
+      },
+    });
     this.kv = new PostgresStoreFacet(
       database,
       schema,
