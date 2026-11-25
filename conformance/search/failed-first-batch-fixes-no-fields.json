@@ -1,0 +1,76 @@
+{
+  "id": "search/failed-first-batch-fixes-no-fields",
+  "title": "a batch that fails on a new collection leaves its fields unset, so the next document may name different ones",
+  "ports": [
+    "search"
+  ],
+  "capabilities": [],
+  "steps": [
+    {
+      "op": "indexMany",
+      "args": [
+        "docs",
+        [
+          {
+            "id": "a",
+            "fields": {
+              "title": "shared",
+              "body": "one"
+            }
+          },
+          {
+            "id": "b",
+            "fields": {
+              "title": "shared",
+              "other": "two"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "throws": "Search collection \"docs\" was initialized with fields [body, title], got [other, title]."
+      }
+    },
+    {
+      "op": "index",
+      "args": [
+        "docs",
+        {
+          "id": "c",
+          "fields": {
+            "title": "shared",
+            "other": "three"
+          }
+        }
+      ]
+    },
+    {
+      "op": "search",
+      "args": [
+        "docs",
+        "shared"
+      ],
+      "expect": {
+        "ids": [
+          "c"
+        ]
+      }
+    },
+    {
+      "op": "index",
+      "args": [
+        "docs",
+        {
+          "id": "d",
+          "fields": {
+            "title": "shared",
+            "body": "four"
+          }
+        }
+      ],
+      "expect": {
+        "throws": "Search collection \"docs\" was initialized with fields [other, title], got [body, title]."
+      }
+    }
+  ]
+}

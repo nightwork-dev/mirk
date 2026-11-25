@@ -163,6 +163,28 @@ export const scenarios = [
   }),
 
   defineScenario({
+    id: "search/failed-first-batch-fixes-no-fields",
+    title: "a batch that fails on a new collection leaves its fields unset, so the next document may name different ones",
+    ports: ["search"],
+    steps: [
+      {
+        op: "indexMany",
+        args: [
+          "docs",
+          [
+            { id: "a", fields: { title: "shared", body: "one" } },
+            { id: "b", fields: { title: "shared", other: "two" } },
+          ],
+        ],
+        expect: { throws: true },
+      },
+      { op: "index", args: ["docs", { id: "c", fields: { title: "shared", other: "three" } }] },
+      { op: "search", args: ["docs", "shared"], expect: { ids: true } },
+      { op: "index", args: ["docs", { id: "d", fields: { title: "shared", body: "four" } }], expect: { throws: true } },
+    ],
+  }),
+
+  defineScenario({
     id: "search/document-with-both-text-and-fields",
     title: "a document carrying both text and fields is rejected",
     ports: ["search"],

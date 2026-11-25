@@ -246,11 +246,16 @@ class SqliteSearchFacet:
     def indexMany(self, collection: str, docs: list[SearchDocument]) -> None:
         if not docs:
             return
-        # Create the schema and the tables for the first document before opening
-        # the transaction: SQLite cannot run the DDL script inside one, and a
-        # later document with a different field list throws before any write.
-        names, _ = normalize_search_document(docs[0])
-        self._ensure(collection, self._schema_for_index(collection, names))
+        # Check every document before anything is written, so a batch that fails
+        # validation leaves no collection fields behind, as in the other backends.
+        # Then create the schema and the tables for the first document before
+        # opening the transaction: SQLite cannot run the DDL script inside one.
+        normalized = [normalize_search_document(doc)[0] for doc in docs]
+        existing = self._load_schema(collection)
+        expected = existing.fields if existing is not None else normalized[0]
+        for names in normalized:
+            assert_same_search_fields(expected, names, collection)
+        self._ensure(collection, self._schema_for_index(collection, normalized[0]))
         self._db.execute("BEGIN IMMEDIATE")
         try:
             for doc in docs:
