@@ -87,7 +87,7 @@ silently scanning the collection") fails if search falls back.
 
 Proposed as an addressable no-drop inbox: an append log plus delivery status. The storage-only part
 now exists as `@mirk/store/log`, an append-only log of JSON records with per-stream sequences and no
-gaps among committed appends, in memory, both SQLite adapters, libSQL, PostgreSQL, and the Python port. Readers can carry a generation and sequence cursor; deleting and recreating a stream invalidates its old cursor.
+gaps among committed appends, in memory, both SQLite adapters, libSQL, PostgreSQL, and the Python port. A stream name with U+0000 or a lone surrogate is refused on every backend, which changed the in-memory log. Readers can carry a generation and sequence cursor; deleting and recreating a stream invalidates its old cursor.
 Persisted consumer offsets, acknowledgement, delivery status, and wake-up remain outside this primitive, as for MR-02.
 
 ## Closed

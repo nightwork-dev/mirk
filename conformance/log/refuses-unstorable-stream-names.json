@@ -1,0 +1,133 @@
+{
+  "id": "log/refuses-unstorable-stream-names",
+  "title": "a stream name with U+0000 or a lone surrogate is refused by every operation, and a valid pair is a name",
+  "ports": [
+    "log"
+  ],
+  "capabilities": [],
+  "steps": [
+    {
+      "op": "append",
+      "args": [
+        "a\u0000b",
+        1
+      ],
+      "expect": {
+        "throws": "log stream must not contain U+0000 or a lone surrogate"
+      }
+    },
+    {
+      "op": "append",
+      "args": [
+        "a\ud800b",
+        1
+      ],
+      "expect": {
+        "throws": "log stream must not contain U+0000 or a lone surrogate"
+      }
+    },
+    {
+      "op": "append",
+      "args": [
+        "a\udc00",
+        1
+      ],
+      "expect": {
+        "throws": "log stream must not contain U+0000 or a lone surrogate"
+      }
+    },
+    {
+      "op": "get",
+      "args": [
+        "a\u0000b",
+        1
+      ],
+      "expect": {
+        "throws": "log stream must not contain U+0000 or a lone surrogate"
+      }
+    },
+    {
+      "op": "list",
+      "args": [
+        "a\ud800b"
+      ],
+      "expect": {
+        "throws": "log stream must not contain U+0000 or a lone surrogate"
+      }
+    },
+    {
+      "op": "lastSequence",
+      "args": [
+        "a\u0000b"
+      ],
+      "expect": {
+        "throws": "log stream must not contain U+0000 or a lone surrogate"
+      }
+    },
+    {
+      "op": "lastCursor",
+      "args": [
+        "a\ud800b"
+      ],
+      "expect": {
+        "throws": "log stream must not contain U+0000 or a lone surrogate"
+      }
+    },
+    {
+      "op": "deleteStream",
+      "args": [
+        "a\u0000b"
+      ],
+      "expect": {
+        "throws": "log stream must not contain U+0000 or a lone surrogate"
+      }
+    },
+    {
+      "op": "append",
+      "args": [
+        "a�b",
+        "replacement character"
+      ],
+      "expect": {
+        "value": 1
+      }
+    },
+    {
+      "op": "append",
+      "args": [
+        "😀",
+        "a surrogate pair"
+      ],
+      "expect": {
+        "value": 1
+      }
+    },
+    {
+      "op": "lastSequence",
+      "args": [
+        "a�b"
+      ],
+      "expect": {
+        "value": 1
+      }
+    },
+    {
+      "op": "lastSequence",
+      "args": [
+        "😀"
+      ],
+      "expect": {
+        "value": 1
+      }
+    },
+    {
+      "op": "lastSequence",
+      "args": [
+        "a"
+      ],
+      "expect": {
+        "value": 0
+      }
+    }
+  ]
+}

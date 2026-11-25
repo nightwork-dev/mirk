@@ -20,17 +20,6 @@ interface Queryable {
   ): Promise<QueryResult<R>>;
 }
 
-const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
-
-/** PostgreSQL text holds no U+0000, and the driver turns a lone surrogate into
- *  U+FFFD, which would let two stream names read as one. */
-function assertStorableStream(stream: string): void {
-  assertStream(stream);
-  if (stream.includes("\u0000") || LONE_SURROGATE.test(stream)) {
-    throw new LogInputError("invalid-stream", "PostgreSQL log stream names must not contain U+0000 or a lone surrogate");
-  }
-}
-
 /**
  * The append-only log over the adapter's pool and transactions.
  *
@@ -95,7 +84,7 @@ export class PostgresLogFacet implements AsyncLogStore {
   append(stream: string, record: JsonValue): Promise<number>;
   append<T>(stream: string, record: T & JsonCompatible<T>): Promise<number>;
   async append(stream: string, record: unknown): Promise<number> {
-    assertStorableStream(stream);
+    assertStream(stream);
     const text = encodeRecord(record);
     const existing = await this.appendToExisting(stream, text);
     if (existing !== undefined) return existing;
@@ -131,7 +120,7 @@ export class PostgresLogFacet implements AsyncLogStore {
   }
 
   async get<T = JsonValue>(stream: string, sequence: number): Promise<LogEntry<T> | null> {
-    assertStorableStream(stream);
+    assertStream(stream);
     assertSequence(sequence);
     const result = await this.database.query<{ generation: string; record: string }>(
       `SELECT s.generation, l.record FROM ${this.streams} s JOIN ${this.log} l ON l.stream = s.stream
@@ -143,7 +132,7 @@ export class PostgresLogFacet implements AsyncLogStore {
   }
 
   async list<T = JsonValue>(stream: string, options?: LogListOptions): Promise<LogEntry<T>[]> {
-    assertStorableStream(stream);
+    assertStream(stream);
     const { after, limit } = listBounds(options);
     const result = await this.database.query<{ generation: string | null; sequence: string | null; record: string | null }>(
       `SELECT s.generation, e.sequence, e.record
@@ -166,7 +155,7 @@ export class PostgresLogFacet implements AsyncLogStore {
   }
 
   deleteStream(stream: string): Promise<boolean> {
-    assertStorableStream(stream);
+    assertStream(stream);
     // The records are deleted in a second statement, after the stream row's
     // lock is held, so they include what an append that was waiting for that
     // lock committed before it.
@@ -178,7 +167,7 @@ export class PostgresLogFacet implements AsyncLogStore {
   }
 
   async lastCursor(stream: string): Promise<LogCursor | null> {
-    assertStorableStream(stream);
+    assertStream(stream);
     const result = await this.database.query<{ generation: string; last_sequence: string }>(
       `SELECT generation, last_sequence FROM ${this.streams} WHERE stream = $1`,
       [stream],

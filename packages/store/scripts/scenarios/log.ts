@@ -244,4 +244,36 @@ export const scenarios = [
       { op: "append", args: ["s", 1], expect: { value: true } },
     ],
   }),
+
+  defineScenario({
+    id: "log/refuses-unstorable-stream-names",
+    title: "a stream name with U+0000 or a lone surrogate is refused by every operation, and a valid pair is a name",
+    ports: ["log"],
+    steps: [
+      { op: "append", args: ["a\u0000b", 1], expect: { throws: true } },
+      { op: "append", args: ["a\ud800b", 1], expect: { throws: true } },
+      { op: "append", args: ["a\udc00", 1], expect: { throws: true } },
+      { op: "get", args: ["a\u0000b", 1], expect: { throws: true } },
+      { op: "list", args: ["a\ud800b"], expect: { throws: true } },
+      { op: "lastSequence", args: ["a\u0000b"], expect: { throws: true } },
+      { op: "lastCursor", args: ["a\ud800b"], expect: { throws: true } },
+      { op: "deleteStream", args: ["a\u0000b"], expect: { throws: true } },
+      { op: "append", args: ["a\ufffdb", "replacement character"], expect: { value: true } },
+      { op: "append", args: ["😀", "a surrogate pair"], expect: { value: true } },
+      { op: "lastSequence", args: ["a\ufffdb"], expect: { value: true } },
+      { op: "lastSequence", args: ["😀"], expect: { value: true } },
+      { op: "lastSequence", args: ["a"], expect: { value: true } },
+    ],
+  }),
+
+  defineScenario({
+    id: "log/lone-surrogates-in-records-survive",
+    title: "a lone surrogate in a record string or key comes back as it was appended, not as U+FFFD",
+    ports: ["log"],
+    steps: [
+      { op: "append", args: ["s", { v: "\ud800", "\udc00k": ["x\udbffy"] }], expect: { value: true } },
+      { op: "get", args: ["s", 1], expect: { value: true } },
+      { op: "list", args: ["s"], expect: { value: true } },
+    ],
+  }),
 ];

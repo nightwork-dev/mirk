@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from typing import Any, Literal, Protocol, TypedDict, cast
 
@@ -80,9 +81,19 @@ def _safe_integer(value: object) -> int | None:
     return None
 
 
+_LONE_SURROGATE = re.compile("[\ud800-\udfff]")
+
+
 def assert_stream(stream: object) -> str:
+    """A stream name is a non-empty string every backend can store and tell apart:
+    U+0000 does not fit PostgreSQL text, and a driver turns a lone surrogate into
+    U+FFFD, which would make two names one. Every backend refuses both."""
     if not isinstance(stream, str) or len(stream) == 0:
         raise LogInputError("invalid-stream", "log stream must be a non-empty string")
+    if "\u0000" in stream or _LONE_SURROGATE.search(stream):
+        raise LogInputError(
+            "invalid-stream", "log stream must not contain U+0000 or a lone surrogate"
+        )
     return stream
 
 

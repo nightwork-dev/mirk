@@ -83,7 +83,6 @@ ordering, and counting (see [Contract semantics](#contract-semantics)). The diff
 - The atomic request limits default to the portable remote limits (`DEFAULT_ATOMIC_LIMITS`), not
   the in-process ones. Override them with the `atomicLimits` option.
 - No vectors or search.
-- A log stream name cannot contain U+0000 or a lone surrogate (see [Append-only log](#append-only-log)).
 
 The adapter replays the shared store conformance corpus, including the atomic scenarios. Its test
 suite names each skipped scenario with one of the differences above.
@@ -323,12 +322,11 @@ transaction, or spread load over streams. Do not wrap standalone appends in `pos
 that takes the schema lock and serializes every stream.
 
 **Stream names.** PostgreSQL text holds no U+0000, and the driver turns a lone surrogate into
-U+FFFD, which would make two names one. `append`, `get`, `list`, `deleteStream`, `lastCursor` and
-`lastSequence` refuse such a name with `LogInputError` (`invalid-stream`). The in-memory and SQLite
-logs accept them.
+U+FFFD, which would make two names one. Every log operation refuses such a name with
+`LogInputError` (`invalid-stream`). So do the other backends, in both languages.
 
 **Records are stored as text, not `jsonb`.** A record comes back as it was appended: key order,
-number spelling and `\u0000` inside a string are kept, as in SQLite.
+number spelling, `\u0000` and a lone surrogate inside a string are kept, as in SQLite.
 
 **An append that fails because the connection broke may or may not have been applied.** Read the
 stream's last cursor before you append again.

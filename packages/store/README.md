@@ -337,9 +337,15 @@ make the same guarantees:
   entries. Generations are never reused.
 - **Inside transactions.** An entry or cursor returned inside a transaction that has not committed
   can be rolled back, and its number reused. Save a cursor only after the commit.
+- **Stream names.** A name is a non-empty string without U+0000 or a lone surrogate. Every
+  operation on every backend, in both languages, refuses one with `LogInputError` (`invalid-stream`).
+  PostgreSQL text holds no U+0000, and the SQLite and PostgreSQL drivers turn a lone surrogate into
+  U+FFFD, which would make two names one. The in-memory log used to accept such names; it now
+  refuses them like the others, so a name that works on one backend works on all.
 - **Strict JSON.** Records follow the same rules as atomic writes: non-finite numbers, `undefined`,
   class instances, sparse arrays, functions and cycles throw `invalid-record` and write nothing.
-  Reads return a fresh copy.
+  Reads return a fresh copy. A lone surrogate inside a record's string or key is kept as it was
+  appended, on every backend.
 
 The log stores records; it does not deliver them. It has no consumer acknowledgements, trimming or
 wake-up. Deleting an application record never deletes its log stream, so delete both together
