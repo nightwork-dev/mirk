@@ -290,6 +290,18 @@ a row it waited for). An append that rolls back undoes the counter and the recor
 number goes to the next append. A PostgreSQL sequence would not do this: `nextval` is not
 transactional, so a rolled-back append would leave a hole.
 
+**Isolation level.** The wait needs `READ COMMITTED`. Every transaction the adapter opens (its own
+`transaction()`, each write, creating or deleting a stream, and opening a schema) begins with
+`BEGIN ISOLATION LEVEL READ COMMITTED`, whatever the server, database or pool defaults to. An append
+to a stream that exists is a single statement outside any adapter transaction, so it runs at the
+session's default, which the adapter cannot set for it. If that default is `REPEATABLE READ` or
+`SERIALIZABLE`, PostgreSQL ends the statement with `40001` instead of letting it wait. The statement
+wrote nothing, so the adapter tries it again up to 10 times on a new snapshot. If every try loses, or
+a deadlock (`40P01`) ends a log write, the call rejects with `AtomicMutationBackendError`
+(`serialization-failure`, `retryable: true`), the error `mutateAtomically` uses. Nothing was written;
+retry the call. Keep the default at `READ COMMITTED` and this never shows. Inside
+`postgres.transaction(work)` the transaction is already at `READ COMMITTED`.
+
 Creating a stream and deleting one first take the schema's advisory lock, the same lock every
 `kv` write and transaction takes. Every operation that holds more than one lock takes the schema
 lock first. An append to a stream that exists takes only that stream's row lock. No two operations

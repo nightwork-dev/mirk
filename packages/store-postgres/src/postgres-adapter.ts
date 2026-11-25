@@ -190,7 +190,7 @@ export class PostgresAdapter implements AsyncStoreTransactions {
         const client = await pool.connect();
         client.on("error", ignoreConnectionError);
         try {
-          await client.query(`BEGIN; SET LOCAL idle_in_transaction_session_timeout = ${idleTimeoutMs}`);
+          await client.query(`BEGIN ISOLATION LEVEL READ COMMITTED; SET LOCAL idle_in_transaction_session_timeout = ${idleTimeoutMs}`);
           await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [lockKey]);
         } catch (error) {
           client.removeListener("error", ignoreConnectionError);

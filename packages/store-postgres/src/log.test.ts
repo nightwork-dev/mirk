@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
+import { AtomicMutationBackendError } from "@mirk/store/atomic";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { asyncLogContract } from "../../store/src/conformance/log-contract.js";
@@ -143,6 +144,73 @@ describePostgres("PostgresAdapter log storage", () => {
       }
     } finally {
       await pool.end();
+    }
+  });
+
+  describe.each(["repeatable read", "serializable"])("a pool whose sessions default to %s", (level) => {
+    const poolFor = () =>
+      new Pool({ connectionString, max: 4, options: `-c default_transaction_isolation=${level.replace(" ", "\\ ")}` });
+
+    it("opens a new schema from several adapters at once and appends without a raw 40001", async () => {
+      const schema = freshSchema();
+      schemas.push(schema);
+      const pools = Array.from({ length: 4 }, poolFor);
+      try {
+        expect((await pools[0]!.query("SHOW default_transaction_isolation")).rows[0].default_transaction_isolation).toBe(level);
+        const adapters = await Promise.all(pools.map((pool) => PostgresAdapter.open({ pool, schema })));
+        await Promise.all(
+          adapters.map(async (adapter, writer) => {
+            for (let i = 0; i < 15; i += 1) {
+              if (i % 5 === 4) await adapter.transaction(() => adapter.log.append("s", { writer, i }));
+              else await adapter.log.append("s", { writer, i });
+            }
+          }),
+        );
+        const entries = await adapters[0]!.log.list("s");
+        expect(entries.map((entry) => entry.sequence)).toEqual(Array.from({ length: 60 }, (_, index) => index + 1));
+        await Promise.all(adapters.map((adapter) => adapter.close()));
+      } finally {
+        await Promise.all(pools.map((pool) => pool.end()));
+      }
+    });
+  });
+
+  it("reports a lost race that retrying does not settle as the retryable serialization-failure error", async () => {
+    const schema = freshSchema();
+    schemas.push(schema);
+    const real = new Pool({ connectionString, max: 2 });
+    let attempts = 0;
+    let losing = false;
+    const lossy = new Proxy(real, {
+      get(target, property) {
+        if (property === "query") {
+          return (text: unknown, ...rest: unknown[]) => {
+            if (losing && typeof text === "string" && /UPDATE .*log_streams/.test(text)) {
+              attempts += 1;
+              return Promise.reject(Object.assign(new Error("could not serialize access due to concurrent update"), { code: "40001" }));
+            }
+            return (target.query as (...args: unknown[]) => unknown)(text, ...rest);
+          };
+        }
+        const value = Reflect.get(target, property, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    try {
+      const adapter = await PostgresAdapter.open({ pool: lossy, schema });
+      await adapter.log.append("s", 1);
+      losing = true;
+      const failure = await adapter.log.append("s", 2).then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      expect(failure).toBeInstanceOf(AtomicMutationBackendError);
+      expect(failure).toMatchObject({ code: "serialization-failure", retryable: true });
+      expect(attempts).toBe(11);
+      expect(await adapter.log.lastSequence("s")).toBe(1);
+      await adapter.close();
+    } finally {
+      await real.end();
     }
   });
 });

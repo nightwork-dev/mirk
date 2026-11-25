@@ -1,6 +1,7 @@
 import type { QueryResult } from "pg";
 
-import type { AsyncStoreTransactions } from "@mirk/store";
+import { AtomicMutationBackendError } from "@mirk/store/atomic";
+import type { AsyncTransactionCoordinator } from "@mirk/store/transaction";
 import type { AsyncLogStore, JsonCompatible, JsonValue, LogCursor, LogEntry, LogListOptions } from "@mirk/store/log";
 import {
   assertGeneration,
@@ -12,6 +13,37 @@ import {
 } from "@mirk/store/log";
 
 const MAX_GENERATION = 9007199254740991;
+
+/** How often an append to a stream that exists is tried again after PostgreSQL
+ *  ends its statement with a lost race (see {@link isLostRace}). */
+const LOST_RACE_RETRIES = 10;
+
+/** `40001` serialization failure and `40P01` deadlock: PostgreSQL ended the
+ *  statement, and nothing it did was kept. */
+function isLostRace(error: unknown): boolean {
+  const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
+  return code === "40001" || code === "40P01";
+}
+
+/** A lost race that retrying did not settle, as the retryable error the atomic
+ *  path uses. */
+function lostRaceError(error: unknown): AtomicMutationBackendError {
+  const reason = error instanceof Error ? error.message : String(error);
+  return new AtomicMutationBackendError(
+    "serialization-failure",
+    true,
+    `PostgreSQL ended the log write after a lost race (${reason}). Nothing was written; retry it.`,
+  );
+}
+
+async function ending<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    if (isLostRace(error)) throw lostRaceError(error);
+    throw error;
+  }
+}
 
 interface Queryable {
   query<R extends Record<string, unknown> = Record<string, unknown>>(
@@ -47,7 +79,7 @@ export class PostgresLogFacet implements AsyncLogStore {
 
   constructor(
     private readonly database: Queryable,
-    private readonly transactions: AsyncStoreTransactions,
+    private readonly transactions: AsyncTransactionCoordinator<unknown>,
     quotedSchema: string,
   ) {
     this.log = `${quotedSchema}.log`;
@@ -86,8 +118,27 @@ export class PostgresLogFacet implements AsyncLogStore {
   async append(stream: string, record: unknown): Promise<number> {
     assertStream(stream);
     const text = encodeRecord(record);
-    const existing = await this.appendToExisting(stream, text);
-    if (existing !== undefined) return existing;
+    return ending(() => this.appendOnce(stream, text));
+  }
+
+  private async appendOnce(stream: string, text: string): Promise<number> {
+    // The one-statement append runs on a pooled connection with the session's
+    // default isolation, which the adapter cannot choose for a statement that
+    // is not in one of its own transactions. Under REPEATABLE READ or
+    // SERIALIZABLE, PostgreSQL ends it with 40001 instead of letting it wait
+    // for the row lock; it kept nothing, so try again on a new snapshot. Inside
+    // an adapter transaction (which begins at READ COMMITTED) there is no retry:
+    // a failed statement ends that transaction.
+    const inTransaction = this.transactions.inTransaction();
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        const existing = await this.appendToExisting(stream, text);
+        if (existing !== undefined) return existing;
+        break;
+      } catch (error) {
+        if (inTransaction || !isLostRace(error) || attempt >= LOST_RACE_RETRIES) throw error;
+      }
+    }
     return this.transactions.transaction(async () => {
       const raced = await this.appendToExisting(stream, text);
       if (raced !== undefined) return raced;
@@ -159,11 +210,13 @@ export class PostgresLogFacet implements AsyncLogStore {
     // The records are deleted in a second statement, after the stream row's
     // lock is held, so they include what an append that was waiting for that
     // lock committed before it.
-    return this.transactions.transaction(async () => {
-      const removed = await this.database.query(`DELETE FROM ${this.streams} WHERE stream = $1`, [stream]);
-      await this.database.query(`DELETE FROM ${this.log} WHERE stream = $1`, [stream]);
-      return (removed.rowCount ?? 0) > 0;
-    });
+    return ending(() =>
+      this.transactions.transaction(async () => {
+        const removed = await this.database.query(`DELETE FROM ${this.streams} WHERE stream = $1`, [stream]);
+        await this.database.query(`DELETE FROM ${this.log} WHERE stream = $1`, [stream]);
+        return (removed.rowCount ?? 0) > 0;
+      }),
+    );
   }
 
   async lastCursor(stream: string): Promise<LogCursor | null> {
