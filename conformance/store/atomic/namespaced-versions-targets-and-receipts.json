@@ -1,0 +1,433 @@
+{
+  "id": "store/atomic/namespaced-versions-targets-and-receipts",
+  "title": "a namespaced store binds atomic targets, version tokens and idempotency keys to its namespace, and another namespace cannot use or see them",
+  "ports": [
+    "atomic"
+  ],
+  "capabilities": [],
+  "store": {
+    "namespace": "app",
+    "otherNamespace": "other"
+  },
+  "steps": [
+    {
+      "op": "mutateAtomically",
+      "args": [
+        {
+          "conditions": [
+            {
+              "target": {
+                "kind": "key",
+                "key": "a"
+              },
+              "expected": "missing"
+            }
+          ],
+          "operations": [
+            {
+              "op": "set",
+              "key": "a",
+              "value": 1
+            },
+            {
+              "op": "put",
+              "collection": "c",
+              "item": {
+                "id": "x",
+                "n": 1
+              }
+            }
+          ],
+          "idempotency": {
+            "key": "job-1",
+            "outcome": {
+              "done": true
+            }
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "status": "applied",
+          "requestDigest": "932e63c8194f8c45ed322d5c8c3ddc163a9fd4c48d585916795e6a1fea335c20",
+          "versions": [
+            {
+              "target": {
+                "kind": "key",
+                "key": "a"
+              },
+              "version": "app\u0000conformance-v1"
+            },
+            {
+              "target": {
+                "kind": "record",
+                "collection": "c",
+                "id": "x"
+              },
+              "version": "app\u0000conformance-v2"
+            }
+          ],
+          "outcome": {
+            "done": true
+          }
+        }
+      }
+    },
+    {
+      "op": "getVersioned",
+      "args": [
+        {
+          "kind": "key",
+          "key": "a"
+        }
+      ],
+      "expect": {
+        "value": {
+          "value": 1,
+          "version": "app\u0000conformance-v1"
+        }
+      }
+    },
+    {
+      "op": "getVersioned",
+      "args": [
+        {
+          "kind": "record",
+          "collection": "c",
+          "id": "x"
+        }
+      ],
+      "expect": {
+        "value": {
+          "value": {
+            "id": "x",
+            "n": 1
+          },
+          "version": "app\u0000conformance-v2"
+        }
+      }
+    },
+    {
+      "op": "mutateAtomically",
+      "args": [
+        {
+          "conditions": [
+            {
+              "target": {
+                "kind": "key",
+                "key": "a"
+              },
+              "expected": "missing"
+            }
+          ],
+          "operations": [
+            {
+              "op": "set",
+              "key": "a",
+              "value": 1
+            },
+            {
+              "op": "put",
+              "collection": "c",
+              "item": {
+                "id": "x",
+                "n": 1
+              }
+            }
+          ],
+          "idempotency": {
+            "key": "job-1",
+            "outcome": {
+              "done": true
+            }
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "status": "replayed",
+          "requestDigest": "932e63c8194f8c45ed322d5c8c3ddc163a9fd4c48d585916795e6a1fea335c20",
+          "versions": [
+            {
+              "target": {
+                "kind": "key",
+                "key": "a"
+              },
+              "version": "app\u0000conformance-v1"
+            },
+            {
+              "target": {
+                "kind": "record",
+                "collection": "c",
+                "id": "x"
+              },
+              "version": "app\u0000conformance-v2"
+            }
+          ],
+          "outcome": {
+            "done": true
+          }
+        }
+      }
+    },
+    {
+      "op": "mutateAtomically",
+      "args": [
+        {
+          "operations": [
+            {
+              "op": "set",
+              "key": "different",
+              "value": 2
+            }
+          ],
+          "idempotency": {
+            "key": "job-1"
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "status": "idempotency-conflict",
+          "key": "job-1",
+          "expectedRequestDigest": "932e63c8194f8c45ed322d5c8c3ddc163a9fd4c48d585916795e6a1fea335c20",
+          "receivedRequestDigest": "020a8e5bd6660e7fa60db29b6509cfe4ec6e1d439bfbb230fee37ad572c41bdd"
+        }
+      }
+    },
+    {
+      "op": "mutateAtomically",
+      "args": [
+        {
+          "conditions": [
+            {
+              "target": {
+                "kind": "key",
+                "key": "a"
+              },
+              "expected": "missing"
+            }
+          ],
+          "operations": [
+            {
+              "op": "set",
+              "key": "a",
+              "value": 9
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "value": {
+          "status": "conflict",
+          "condition": {
+            "target": {
+              "kind": "key",
+              "key": "a"
+            },
+            "expected": "missing"
+          },
+          "observed": "present"
+        }
+      }
+    },
+    {
+      "op": "other:getVersioned",
+      "args": [
+        {
+          "kind": "key",
+          "key": "a"
+        }
+      ],
+      "expect": {
+        "value": null
+      }
+    },
+    {
+      "op": "other:getVersioned",
+      "args": [
+        {
+          "kind": "record",
+          "collection": "c",
+          "id": "x"
+        }
+      ],
+      "expect": {
+        "value": null
+      }
+    },
+    {
+      "op": "other:mutateAtomically",
+      "args": [
+        {
+          "conditions": [
+            {
+              "target": {
+                "kind": "key",
+                "key": "a"
+              },
+              "expected": "missing"
+            }
+          ],
+          "operations": [
+            {
+              "op": "set",
+              "key": "a",
+              "value": "other"
+            }
+          ],
+          "idempotency": {
+            "key": "job-1",
+            "outcome": {
+              "done": false
+            }
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "status": "applied",
+          "requestDigest": "d0f0fbe59f1049c1b23b363883d53c5ec5d0eba1c08b800f2d953e7912988332",
+          "versions": [
+            {
+              "target": {
+                "kind": "key",
+                "key": "a"
+              },
+              "version": "other\u0000conformance-v3"
+            }
+          ],
+          "outcome": {
+            "done": false
+          }
+        }
+      }
+    },
+    {
+      "op": "getVersioned",
+      "args": [
+        {
+          "kind": "key",
+          "key": "a"
+        }
+      ],
+      "expect": {
+        "value": {
+          "value": 1,
+          "version": "app\u0000conformance-v1"
+        }
+      }
+    },
+    {
+      "op": "mutateAtomically",
+      "args": [
+        {
+          "conditions": [
+            {
+              "target": {
+                "kind": "key",
+                "key": "a"
+              },
+              "expected": "version",
+              "version": "app\u0000conformance-v1"
+            }
+          ],
+          "operations": [
+            {
+              "op": "set",
+              "key": "a",
+              "value": 2
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "value": {
+          "status": "applied",
+          "requestDigest": "b86c006da16a036381b431082861362feff85b402880bf4f87585cc8c9c39888",
+          "versions": [
+            {
+              "target": {
+                "kind": "key",
+                "key": "a"
+              },
+              "version": "app\u0000conformance-v4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "op": "mutateAtomically",
+      "args": [
+        {
+          "conditions": [
+            {
+              "target": {
+                "kind": "key",
+                "key": "a"
+              },
+              "expected": "version",
+              "version": "conformance-v1"
+            }
+          ],
+          "operations": [
+            {
+              "op": "set",
+              "key": "a",
+              "value": 3
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "throws": "version token belongs to a different namespace"
+      }
+    },
+    {
+      "op": "other:mutateAtomically",
+      "args": [
+        {
+          "conditions": [
+            {
+              "target": {
+                "kind": "key",
+                "key": "a"
+              },
+              "expected": "version",
+              "version": "app\u0000conformance-v1"
+            }
+          ],
+          "operations": [
+            {
+              "op": "set",
+              "key": "a",
+              "value": 3
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "throws": "version token belongs to a different namespace"
+      }
+    },
+    {
+      "op": "get",
+      "args": [
+        "a"
+      ],
+      "expect": {
+        "value": 2
+      }
+    },
+    {
+      "op": "other:get",
+      "args": [
+        "a"
+      ],
+      "expect": {
+        "value": "other"
+      }
+    }
+  ]
+}

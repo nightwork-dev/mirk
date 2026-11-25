@@ -50,8 +50,10 @@ on those fields together.
 `namespace_store(store, "app")` binds one logical store onto a shared store by
 prefixing every key and collection name. It offers `ensureIndex` and
 `listWhereIn` over the namespace's own collections when the store underneath
-offers them, so an index declared through a namespace is built and used. It does
-not wrap atomic mutation.
+offers them, so an index declared through a namespace is built and used. Atomic
+mutation (`getVersioned`, `mutateAtomically`) is bound the same way as in TypeScript: targets and
+idempotency keys are namespaced, and version tokens carry the namespace, so another namespace
+refuses them. `pruneExpiredReceipts` is not offered; it prunes the whole backing store.
 
 `SqliteStore` keeps SQLite's query statistics fresh with `PRAGMA optimize`, as
 the TypeScript adapters do: when it opens, after `ensureIndex`, once the
