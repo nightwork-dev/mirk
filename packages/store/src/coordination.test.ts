@@ -39,6 +39,42 @@ function tempPath(name: string): string {
   return join(root, name);
 }
 
+/** A clock that moves only when the test advances it, so a lease and its
+ *  renewal timer depend on simulated time and never on how busy the machine is.
+ *  `advance` moves time in steps and lets every wake and database call settle
+ *  after each one. */
+function manualClock() {
+  let now = 1_000_000;
+  const waiters: { at: number; wake: () => void }[] = [];
+  return {
+    now: () => now,
+    sleep(ms: number, signal?: AbortSignal): Promise<void> {
+      return new Promise((resolveSleep, rejectSleep) => {
+        const waiter = { at: now + ms, wake: resolveSleep };
+        waiters.push(waiter);
+        signal?.addEventListener(
+          "abort",
+          () => {
+            waiters.splice(waiters.indexOf(waiter), 1);
+            rejectSleep(signal.reason);
+          },
+          { once: true }
+        );
+      });
+    },
+    async advance(ms: number, step: number): Promise<void> {
+      for (let elapsed = 0; elapsed < ms; elapsed += step) {
+        now += Math.min(step, ms - elapsed);
+        for (const waiter of waiters.filter((entry) => entry.at <= now)) {
+          waiters.splice(waiters.indexOf(waiter), 1);
+          waiter.wake();
+        }
+        await new Promise<void>((resolveTurn) => setImmediate(resolveTurn));
+      }
+    },
+  };
+}
+
 function openCoordinator(path: string, namespace = "test"): SqliteCoordinator {
   return new SqliteCoordinator({ path, namespace, busyTimeoutMs: 100 });
 }
@@ -181,16 +217,37 @@ describe("SqliteCoordinator", () => {
 
   it("renews a long operation before expiry", async () => {
     const path = tempPath("coordination.sqlite");
-    const coordinator = openCoordinator(path);
+    const clock = manualClock();
+    const coordinator = new SqliteCoordinator({ path, namespace: "test", busyTimeoutMs: 100, clock });
 
     await coordinator.runExclusive(
       "renewed",
       async (guard) => {
-        await delay(140);
+        await clock.advance(140, 5);
         guard.assertOwned();
       },
       { leaseMs: 60, renewEveryMs: 15 }
     );
+    coordinator.close();
+  });
+
+  it("loses a long operation whose renewal is starved past the lease", async () => {
+    const path = tempPath("coordination.sqlite");
+    const clock = manualClock();
+    const coordinator = new SqliteCoordinator({ path, namespace: "test", busyTimeoutMs: 100, clock });
+
+    await expect(
+      coordinator.runExclusive(
+        "unrenewed",
+        async (guard) => {
+          // One jump of 140 ms is a renewal timer that did not run for 140 ms,
+          // as on a loaded machine: the lease is already gone when it wakes.
+          await clock.advance(140, 140);
+          guard.assertOwned();
+        },
+        { leaseMs: 60, renewEveryMs: 15 }
+      )
+    ).rejects.toBeInstanceOf(CoordinationOwnershipLostError);
     coordinator.close();
   });
 
