@@ -103,6 +103,11 @@ export class InMemorySearchStore implements SearchStore {
     collection: string,
     docs: ReadonlyArray<SearchDocument<M>>,
   ): void {
+    // All or nothing, like the SQLite facet's transaction: check every document
+    // against the collection's fields (or the first document's) before indexing.
+    const normalized = docs.map((doc) => normalizeSearchDocument(doc));
+    const expected = this.collections.get(collection)?.fields ?? normalized[0]?.names;
+    if (expected !== undefined) for (const entry of normalized) assertSameSearchFields(expected, entry.names, collection);
     for (const doc of docs) this.index(collection, doc);
   }
 

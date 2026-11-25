@@ -1,0 +1,92 @@
+{
+  "id": "search/index-many-is-all-or-nothing",
+  "title": "a batch holding a document with different fields indexes none of it",
+  "ports": [
+    "search"
+  ],
+  "capabilities": [],
+  "steps": [
+    {
+      "op": "indexMany",
+      "args": [
+        "docs",
+        [
+          {
+            "id": "a",
+            "fields": {
+              "title": "shared",
+              "body": "one"
+            }
+          },
+          {
+            "id": "b",
+            "fields": {
+              "title": "shared",
+              "other": "two"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "throws": "Search collection \"docs\" was initialized with fields [body, title], got [other, title]."
+      }
+    },
+    {
+      "op": "search",
+      "args": [
+        "docs",
+        "shared"
+      ],
+      "expect": {
+        "value": []
+      }
+    },
+    {
+      "op": "index",
+      "args": [
+        "docs",
+        {
+          "id": "c",
+          "fields": {
+            "title": "shared",
+            "body": "three"
+          }
+        }
+      ]
+    },
+    {
+      "op": "indexMany",
+      "args": [
+        "docs",
+        [
+          {
+            "id": "d",
+            "fields": {
+              "title": "shared",
+              "body": "four"
+            }
+          },
+          {
+            "id": "e",
+            "text": "shared"
+          }
+        ]
+      ],
+      "expect": {
+        "throws": "Search collection \"docs\" was initialized with fields [body, title], got [text]."
+      }
+    },
+    {
+      "op": "search",
+      "args": [
+        "docs",
+        "shared"
+      ],
+      "expect": {
+        "ids": [
+          "c"
+        ]
+      }
+    }
+  ]
+}

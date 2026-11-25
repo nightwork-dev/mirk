@@ -135,6 +135,28 @@ interface Queryable {
   ): Promise<QueryResult<R>>;
 }
 
+/** What a separately imported facet needs from an open adapter: queries that
+ *  join the caller's transaction, and a write wrapper that takes the schema
+ *  lock. Not part of the public API. */
+export interface PostgresFacetHost {
+  readonly schema: string;
+  query: Queryable["query"];
+  write<T>(work: () => Promise<T>): Promise<T>;
+  assertOpen(): void;
+}
+
+// One instance must serve every entry point: tsup shares this module between
+// the root and facet bundles in a chunk. Bundling them apart gives each its own
+// map, and every facet then fails to find an open adapter.
+const facetHosts = new WeakMap<PostgresAdapter, PostgresFacetHost>();
+
+/** The host of an open adapter, for facets under `@mirk/store-postgres/*`. */
+export function facetHostOf(adapter: PostgresAdapter): PostgresFacetHost {
+  const host = facetHosts.get(adapter);
+  if (host === undefined) throw new TypeError("Not an adapter this copy of @mirk/store-postgres opened (or a second copy of the package is loaded).");
+  return host;
+}
+
 type PostgresStore = AsyncStore & AsyncStoreInQuery & AsyncStoreIndexes & AsyncAtomicMutationStore & AsyncReceiptPruning;
 
 /** Transport failures after which a COMMIT may or may not have taken effect. */
@@ -228,6 +250,14 @@ export class PostgresAdapter implements AsyncStoreTransactions {
       query: async (text, values) =>
         this.transactions.withConnection((client) => (client ?? pool).query(text, values as unknown[])),
     };
+    facetHosts.set(this, {
+      schema,
+      query: database.query,
+      write: (work) => this.transactions.transaction(work),
+      assertOpen: () => {
+        if (this.closed) throw new PostgresAdapterError("adapter-closed", "The PostgreSQL adapter is closed.");
+      },
+    });
     this.kv = new PostgresStoreFacet(
       database,
       schema,
