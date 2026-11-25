@@ -7,6 +7,7 @@ import {
   buildInClause,
   buildEnsureIndexSql,
   indexFields,
+  assertIdentifier,
   COLLECTION_TABLE_KIND,
 } from "@mirk/store/sql";
 import { LibsqlAtomicFacet } from "./libsql-atomic.js";
@@ -86,6 +87,7 @@ export class LibsqlKvFacet extends LibsqlAtomicFacet implements LibsqlKvStore {
   }
 
   async get<T>(key: string): Promise<T | null> {
+    assertIdentifier("key", key);
     const rs = await this.db.execute({
       sql: `SELECT value FROM ${this.names.kv} WHERE key = ?`,
       args: [key],
@@ -96,11 +98,13 @@ export class LibsqlKvFacet extends LibsqlAtomicFacet implements LibsqlKvStore {
   }
 
   async set<T>(key: string, value: T): Promise<void> {
+    assertIdentifier("key", key);
     const encoded = JSON.stringify(value);
     await this.write(() => this.writeKey(key, encoded));
   }
 
   async has(key: string): Promise<boolean> {
+    assertIdentifier("key", key);
     const rs = await this.db.execute({
       sql: `SELECT 1 FROM ${this.names.kv} WHERE key = ?`,
       args: [key],
@@ -109,10 +113,12 @@ export class LibsqlKvFacet extends LibsqlAtomicFacet implements LibsqlKvStore {
   }
 
   async delete(key: string): Promise<boolean> {
+    assertIdentifier("key", key);
     return this.write(() => this.deleteKey(key));
   }
 
   async keys(prefix?: string): Promise<string[]> {
+    assertIdentifier("key", prefix);
     if (prefix) {
       // Escape LIKE wildcards so the prefix matches LITERALLY (startsWith), not as
       // a pattern — matches the in-memory reference's `key.startsWith(prefix)`.
@@ -130,6 +136,7 @@ export class LibsqlKvFacet extends LibsqlAtomicFacet implements LibsqlKvStore {
   }
 
   async list<T>(collection: string, filter?: StoreFilter): Promise<T[]> {
+    assertIdentifier("collection name", collection);
     const table = await this.ensureTable(collection);
     const where = buildWhereClause(filter);
     const orderBy = buildOrderBy(filter);
@@ -148,6 +155,7 @@ export class LibsqlKvFacet extends LibsqlAtomicFacet implements LibsqlKvStore {
     values: readonly unknown[],
     filter?: StoreFilter,
   ): Promise<T[]> {
+    assertIdentifier("collection name", collection);
     if (values.length === 0) return [];
     const where = buildWhereClause(filter);
     const inWhere = buildInClause(field, values, where.clause.length > 0);
@@ -162,6 +170,7 @@ export class LibsqlKvFacet extends LibsqlAtomicFacet implements LibsqlKvStore {
   }
 
   async ensureIndex(collection: string, fields: string | readonly string[]): Promise<void> {
+    assertIdentifier("collection name", collection);
     const declared = indexFields(fields);
     const table = await this.ensureTable(collection);
     await this.write(async () => {
@@ -171,6 +180,8 @@ export class LibsqlKvFacet extends LibsqlAtomicFacet implements LibsqlKvStore {
   }
 
   async getById<T>(collection: string, id: string): Promise<T | null> {
+    assertIdentifier("collection name", collection);
+    assertIdentifier("record id", id);
     const table = await this.ensureTable(collection);
     const rs = await this.db.execute({
       sql: `SELECT data FROM ${table} WHERE id = ?`,
@@ -182,16 +193,21 @@ export class LibsqlKvFacet extends LibsqlAtomicFacet implements LibsqlKvStore {
   }
 
   async put<T extends { id: string }>(collection: string, item: T): Promise<T> {
+    assertIdentifier("collection name", collection);
+    assertIdentifier("record id", item.id);
     const encoded = JSON.stringify(item);
     await this.write(() => this.writeRecord(collection, item.id, encoded));
     return item;
   }
 
   async remove(collection: string, id: string): Promise<boolean> {
+    assertIdentifier("collection name", collection);
+    assertIdentifier("record id", id);
     return this.write(() => this.deleteRecord(collection, id));
   }
 
   async count(collection: string, filter?: StoreFilter): Promise<number> {
+    assertIdentifier("collection name", collection);
     const table = await this.ensureTable(collection);
     const where = buildWhereClause(filter);
     const rs = await this.db.execute({

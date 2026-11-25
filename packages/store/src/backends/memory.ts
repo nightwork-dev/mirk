@@ -32,7 +32,7 @@ import {
 } from "../atomic.js";
 import { compareCodePoints } from "../order.js";
 import { cloneTarget, cloneCondition, operationTarget, conditionMatches, applyFilter, matchesWhere } from "./memory-helpers.js";
-import { assertInValues, assertWhere, indexFields } from "../sql.js";
+import { assertIdentifier, assertTargetIdentifiers, assertInValues, assertWhere, indexFields } from "../sql.js";
 
 let nextMemoryStoreId = 1;
 
@@ -109,23 +109,27 @@ export class InMemoryStore
 
   get<T>(key: string): T | null {
     checkMemoryAdmission(this);
+    assertIdentifier("key", key);
     const value = this.kv.get(key);
     return value !== undefined ? (value as T) : null;
   }
 
   set<T>(key: string, value: T): void {
     checkMemoryAdmission(this);
+    assertIdentifier("key", key);
     this.kv.set(key, value);
     this.atomicState.versions.set(targetKey({ kind: "key", key }), this.atomicState.newVersion());
   }
 
   has(key: string): boolean {
     checkMemoryAdmission(this);
+    assertIdentifier("key", key);
     return this.kv.has(key);
   }
 
   delete(key: string): boolean {
     checkMemoryAdmission(this);
+    assertIdentifier("key", key);
     const deleted = this.kv.delete(key);
     if (deleted) this.atomicState.versions.delete(targetKey({ kind: "key", key }));
     return deleted;
@@ -133,6 +137,7 @@ export class InMemoryStore
 
   keys(prefix?: string): string[] {
     checkMemoryAdmission(this);
+    assertIdentifier("key", prefix);
     const allKeys = [...this.kv.keys()];
     const selected = prefix
       ? allKeys.filter((k) => k.startsWith(prefix))
@@ -149,6 +154,7 @@ export class InMemoryStore
     // the reference used to accept it and quietly serve a collection nobody could
     // address on a persistent backend.
     if (name.length === 0) throw new Error("Invalid collection name");
+    assertIdentifier("collection name", name);
     let col = this.collections.get(name);
     if (!col) {
       col = new Map<string, unknown>();
@@ -195,6 +201,7 @@ export class InMemoryStore
 
   getById<T>(collection: string, id: string): T | null {
     checkMemoryAdmission(this);
+    assertIdentifier("record id", id);
     const col = this.ensureCollection(collection);
     const item = col.get(id);
     return item !== undefined ? (item as T) : null;
@@ -202,6 +209,7 @@ export class InMemoryStore
 
   put<T extends { id: string }>(collection: string, item: T): T {
     checkMemoryAdmission(this);
+    assertIdentifier("record id", item.id);
     const col = this.ensureCollection(collection);
     col.set(item.id, item);
     this.atomicState.versions.set(
@@ -213,6 +221,7 @@ export class InMemoryStore
 
   remove(collection: string, id: string): boolean {
     checkMemoryAdmission(this);
+    assertIdentifier("record id", id);
     const col = this.ensureCollection(collection);
     const removed = col.delete(id);
     if (removed)
@@ -238,6 +247,7 @@ export class InMemoryStore
   }
 
   getVersioned<T>(target: StoreTarget): VersionedStoreValue<T> | null {
+    assertTargetIdentifiers(target);
     checkMemoryAdmission(this);
     const value =
       target.kind === "key"

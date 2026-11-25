@@ -57,6 +57,19 @@ describe("namespaceStore", () => {
     );
   });
 
+  it("refuses a namespace with U+0000 or a lone surrogate", () => {
+    const backing = new InMemoryStore();
+    for (const name of ["a\u0000b", "a\ud800b", "\udc00"]) {
+      expect(() => namespaceStore(backing, name)).toThrow(
+        expect.objectContaining({ name: "NamespaceError", code: "invalid-namespace" })
+      );
+      expect(() => namespaceAsyncStore(toAsync(backing), name)).toThrow(
+        expect.objectContaining({ name: "NamespaceError", code: "invalid-namespace" })
+      );
+    }
+    expect(() => namespaceStore(backing, "a😀b\ufffd")).not.toThrow();
+  });
+
   it("preserves typed validation for malformed atomic requests", () => {
     const backing = new InMemoryStore();
     const namespaced = namespaceStore(backing, "test");

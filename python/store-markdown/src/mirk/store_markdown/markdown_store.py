@@ -17,6 +17,7 @@ from collections.abc import Callable, Mapping, MutableMapping
 from pathlib import Path
 from typing import Any, Protocol, Required, TypedDict, TypeGuard, cast
 
+from mirk.store.filter import is_unstorable_identifier
 from mirk.store.types import StoreFilter, StoreMeta, SyncStore
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap
@@ -170,9 +171,10 @@ def _join_within(root: Path, relative: str) -> Path:
 
 
 def _assert_record_id(record_id: Any) -> None:
-    if not isinstance(record_id, str) or not record_id or "\0" in record_id:
+    if not isinstance(record_id, str) or not record_id or is_unstorable_identifier(record_id):
         raise MarkdownStoreError(
-            "invalid-record-id", "Markdown record id must be a non-empty string."
+            "invalid-record-id",
+            "Markdown record id must be a non-empty string without U+0000 or a lone surrogate.",
         )
 
 

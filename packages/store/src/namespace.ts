@@ -1,3 +1,4 @@
+import { isUnstorableIdentifier } from "./identifier.js";
 import type {
   AsyncStore,
   AsyncStoreInQuery,
@@ -49,6 +50,12 @@ function assertNamespace(namespace: string): void {
     throw new NamespaceError(
       "invalid-namespace",
       "namespace must be non-empty and must not contain the unit separator"
+    );
+  }
+  if (isUnstorableIdentifier(namespace)) {
+    throw new NamespaceError(
+      "invalid-namespace",
+      "namespace must not contain U+0000 or a lone surrogate"
     );
   }
 }

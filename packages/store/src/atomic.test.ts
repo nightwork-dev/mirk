@@ -172,8 +172,8 @@ describe.each(stores())("%s atomic mutation contract", (_name, makeStore) => {
     try {
       const first = store.mutateAtomically({
         operations: [
-          { op: "put", collection: "a\u0000b", item: { id: "c", value: 1 } },
-          { op: "put", collection: "a", item: { id: "b\u0000c", value: 2 } },
+          { op: "put", collection: "a\u001fb", item: { id: "c", value: 1 } },
+          { op: "put", collection: "a", item: { id: "b\u001fc", value: 2 } },
         ],
       });
       expect(first.status).toBe("applied");
@@ -183,9 +183,9 @@ describe.each(stores())("%s atomic mutation contract", (_name, makeStore) => {
           first.versions[1]?.target
         );
       }
-      expect(store.getById("a\u0000b", "c")).toEqual({ id: "c", value: 1 });
-      expect(store.getById("a", "b\u0000c")).toEqual({
-        id: "b\u0000c",
+      expect(store.getById("a\u001fb", "c")).toEqual({ id: "c", value: 1 });
+      expect(store.getById("a", "b\u001fc")).toEqual({
+        id: "b\u001fc",
         value: 2,
       });
     } finally {

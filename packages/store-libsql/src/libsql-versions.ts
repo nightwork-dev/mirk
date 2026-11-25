@@ -1,3 +1,4 @@
+import { assertTargetIdentifiers } from "@mirk/store/sql";
 import type { InStatement, ResultSet } from "@libsql/client";
 import type {
   StoreTarget,
@@ -80,6 +81,7 @@ export abstract class LibsqlVersionStorage extends LibsqlReceiptStorage {
   async getVersioned<T>(
     target: StoreTarget,
   ): Promise<VersionedStoreValue<T> | null> {
+    assertTargetIdentifiers(target);
     const row = await this.readVersioned(target);
     if (!row) return null;
     // A row written before this adapter issued version tokens gets one now,

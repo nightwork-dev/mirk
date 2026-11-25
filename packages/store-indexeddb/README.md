@@ -76,6 +76,7 @@ Beyond that:
   [Another tab changes the database](#another-tab-changes-the-database)).
 - Writes can fail with the browser's storage quota.
 - It adds whole-store backup and restore ([below](#whole-store-backup)).
+- Identifiers follow the shared rule: a key, collection name or record id with U+0000 or a lone surrogate is refused with `StoreFilterError` (`invalid-identifier`), as on every store (see [Identifiers](../store/README.md#identifiers)).
 
 ## Options
 

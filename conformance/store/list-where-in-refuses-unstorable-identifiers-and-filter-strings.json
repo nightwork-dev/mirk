@@ -1,0 +1,89 @@
+{
+  "id": "store/list-where-in-refuses-unstorable-identifiers-and-filter-strings",
+  "title": "listWhereIn refuses a collection name with a lone surrogate and a lone surrogate among its values, and answers for U+FFFD and a surrogate pair",
+  "ports": [
+    "collection"
+  ],
+  "capabilities": [
+    "listWhereIn"
+  ],
+  "steps": [
+    {
+      "op": "put",
+      "args": [
+        "c",
+        {
+          "id": "a",
+          "v": "�"
+        }
+      ]
+    },
+    {
+      "op": "put",
+      "args": [
+        "c",
+        {
+          "id": "b",
+          "v": "😀"
+        }
+      ]
+    },
+    {
+      "op": "listWhereIn",
+      "args": [
+        "c\ud800",
+        "v",
+        [
+          "a"
+        ]
+      ],
+      "expect": {
+        "throws": "collection name must not contain U+0000 or a lone surrogate"
+      }
+    },
+    {
+      "op": "listWhereIn",
+      "args": [
+        "c\u0000",
+        "v",
+        [
+          "a"
+        ]
+      ],
+      "expect": {
+        "throws": "collection name must not contain U+0000 or a lone surrogate"
+      }
+    },
+    {
+      "op": "listWhereIn",
+      "args": [
+        "c",
+        "v",
+        [
+          "x",
+          "\udbff"
+        ]
+      ],
+      "expect": {
+        "throws": "filter value must not contain a lone surrogate"
+      }
+    },
+    {
+      "op": "listWhereIn",
+      "args": [
+        "c",
+        "v",
+        [
+          "�",
+          "😀"
+        ]
+      ],
+      "expect": {
+        "ids": [
+          "a",
+          "b"
+        ]
+      }
+    }
+  ]
+}

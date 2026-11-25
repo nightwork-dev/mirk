@@ -1,7 +1,7 @@
 import { compareCodePoints } from "@mirk/store";
 import { sortAndPageStoreItems } from "@mirk/store/kv";
 import type { AsyncStore, AsyncStoreInQuery, AsyncStoreIndexes, StoreFilter, StoreMeta } from "@mirk/store/kv";
-import { assertInValues, indexFields, inRange, whereCondition, type WhereCondition } from "@mirk/store/sql";
+import { assertIdentifier, assertInValues, indexFields, inRange, whereCondition, type WhereCondition } from "@mirk/store/sql";
 
 import { KV_TABLE, assertSafeTableIdentifier, collectionTable } from "./internal/identifiers.js";
 import { cloneJson } from "./internal/clone-json.js";
@@ -52,6 +52,7 @@ export class SurrealStoreAdapter implements AsyncStore, AsyncStoreInQuery, Async
   }
 
   async get<T>(key: string): Promise<T | null> {
+    assertIdentifier("key", key);
     const rows = firstStatement<KvRow[]>(
       await this.connection.query("SELECT * FROM type::record($table, $id)", {
         table: KV_TABLE,
@@ -64,6 +65,7 @@ export class SurrealStoreAdapter implements AsyncStore, AsyncStoreInQuery, Async
   }
 
   async set<T>(key: string, value: T): Promise<void> {
+    assertIdentifier("key", key);
     const encoded = encodeLoneSurrogates(value);
     await this.connection.query("UPSERT type::record($table, $id) CONTENT $content", {
       table: KV_TABLE,
@@ -77,6 +79,7 @@ export class SurrealStoreAdapter implements AsyncStore, AsyncStoreInQuery, Async
   }
 
   async has(key: string): Promise<boolean> {
+    assertIdentifier("key", key);
     const rows = firstStatement<unknown[]>(
       await this.connection.query("SELECT VALUE key FROM type::record($table, $id)", {
         table: KV_TABLE,
@@ -87,6 +90,7 @@ export class SurrealStoreAdapter implements AsyncStore, AsyncStoreInQuery, Async
   }
 
   async delete(key: string): Promise<boolean> {
+    assertIdentifier("key", key);
     const rows = firstStatement<unknown[]>(
       await this.connection.query("DELETE type::record($table, $id) RETURN BEFORE", {
         table: KV_TABLE,
@@ -97,6 +101,7 @@ export class SurrealStoreAdapter implements AsyncStore, AsyncStoreInQuery, Async
   }
 
   async keys(prefix?: string): Promise<string[]> {
+    assertIdentifier("key", prefix);
     const rows = firstStatement<string[]>(
       await this.connection.query("SELECT VALUE key FROM type::table($table)", {
         table: KV_TABLE,
@@ -108,6 +113,7 @@ export class SurrealStoreAdapter implements AsyncStore, AsyncStoreInQuery, Async
   }
 
   async list<T>(collection: string, filter?: StoreFilter): Promise<T[]> {
+    assertIdentifier("collection name", collection);
     const table = await this.ensureCollection(collection);
     const query = buildSelectQuery(filter);
     const rows = firstStatement<CollectionRow[]>(
@@ -122,6 +128,7 @@ export class SurrealStoreAdapter implements AsyncStore, AsyncStoreInQuery, Async
     values: readonly unknown[],
     filter?: StoreFilter,
   ): Promise<T[]> {
+    assertIdentifier("collection name", collection);
     if (values.length === 0) return [];
     const query = buildSelectQuery(filter, "$inField INSIDE object::keys(data) AND data[$inField] INSIDE $inValues");
     assertInValues(values);
@@ -139,11 +146,14 @@ export class SurrealStoreAdapter implements AsyncStore, AsyncStoreInQuery, Async
 
   /** Accepted and a no-op: this adapter declares no field indexes. */
   async ensureIndex(collection: string, fields: string | readonly string[]): Promise<void> {
+    assertIdentifier("collection name", collection);
     indexFields(fields);
     await this.ensureCollection(collection);
   }
 
   async getById<T>(collection: string, id: string): Promise<T | null> {
+    assertIdentifier("collection name", collection);
+    assertIdentifier("record id", id);
     const table = await this.ensureCollection(collection);
     const rows = firstStatement<CollectionRow[]>(
       await this.connection.query(`SELECT ${COLLECTION_FIELDS} FROM type::record($table, $id)`, {
@@ -156,6 +166,8 @@ export class SurrealStoreAdapter implements AsyncStore, AsyncStoreInQuery, Async
   }
 
   async put<T extends { id: string }>(collection: string, item: T): Promise<T> {
+    assertIdentifier("collection name", collection);
+    assertIdentifier("record id", item.id);
     const table = await this.ensureCollection(collection);
     const data = encodeLoneSurrogates(cloneJson(item, "SurrealStoreAdapter values must be JSON-safe."));
     await this.connection.query(
@@ -177,6 +189,8 @@ export class SurrealStoreAdapter implements AsyncStore, AsyncStoreInQuery, Async
   }
 
   async remove(collection: string, id: string): Promise<boolean> {
+    assertIdentifier("collection name", collection);
+    assertIdentifier("record id", id);
     const table = await this.ensureCollection(collection);
     const rows = firstStatement<unknown[]>(
       await this.connection.query("DELETE type::record($table, $id) RETURN BEFORE", {
@@ -188,6 +202,7 @@ export class SurrealStoreAdapter implements AsyncStore, AsyncStoreInQuery, Async
   }
 
   async count(collection: string, filter?: StoreFilter): Promise<number> {
+    assertIdentifier("collection name", collection);
     const table = await this.ensureCollection(collection);
     const query = buildCountQuery(filter);
     if (query.ranges.length > 0) return (await this.list(collection, { where: filter?.where })).length;

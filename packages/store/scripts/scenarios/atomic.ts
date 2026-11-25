@@ -765,4 +765,21 @@ export const scenarios = [
       { op: "other:get", args: ["a"], expect: { value: true } },
     ],
   }),
+
+  defineScenario({
+    id: "store/atomic/refuses-identifiers-with-nul-or-a-lone-surrogate",
+    title: "an atomic request naming a key, collection, record id or idempotency key with U+0000 or a lone surrogate is rejected as invalid and writes nothing",
+    ports: ["atomic"],
+    steps: [
+      { op: "mutateAtomically", args: [{ operations: [{ op: "set", key: "k\u0000", value: 1 }] }], expect: { throws: true } },
+      { op: "mutateAtomically", args: [{ operations: [{ op: "delete", key: "k\ud800" }] }], expect: { throws: true } },
+      { op: "mutateAtomically", args: [{ operations: [{ op: "put", collection: "c\ud800", item: { id: "a" } }] }], expect: { throws: true } },
+      { op: "mutateAtomically", args: [{ operations: [{ op: "put", collection: "c", item: { id: "a\u0000" } }] }], expect: { throws: true } },
+      { op: "mutateAtomically", args: [{ operations: [{ op: "remove", collection: "c", id: "a\udc00" }] }], expect: { throws: true } },
+      { op: "mutateAtomically", args: [{ conditions: [{ target: { kind: "key", key: "k\ud800" }, expected: "missing" }], operations: [{ op: "set", key: "k", value: 1 }] }], expect: { throws: true } },
+      { op: "mutateAtomically", args: [{ operations: [{ op: "set", key: "k", value: 1 }], idempotency: { key: "i\u0000" } }], expect: { throws: true } },
+      { op: "getVersioned", args: [{ kind: "key", key: "k\ud800" }], expect: { throws: true } },
+      { op: "mutateAtomically", args: [{ operations: [{ op: "set", key: "k\ufffd", value: 1 }, { op: "set", key: "k😀", value: 2 }] }], expect: { value: true } },
+    ],
+  }),
 ];

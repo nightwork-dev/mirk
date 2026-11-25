@@ -108,6 +108,7 @@ The in-memory and SQLite stores are the reference. Compared with them:
 - Vector search without filters uses libSQL's native index; with `where` or `whereNot` it scores
   exactly in JavaScript, with the reference semantics (see below).
 - There is no search facet.
+- Identifiers follow the shared rule: a key, collection name or record id with U+0000 or a lone surrogate is refused with `StoreFilterError` (`invalid-identifier`), as on every store (see [Identifiers](../store/README.md#identifiers)).
 - A server uses the portable atomic limits (128 operations per request); a local database uses the
   in-process limits, like `@mirk/store/sqlite`.
 

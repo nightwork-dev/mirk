@@ -21,6 +21,7 @@ from functools import cmp_to_key
 from typing import Any, Literal, cast
 
 from .canonical import canonical_json, sha256_hex
+from .filter import is_unstorable_identifier
 
 __all__ = [
     "DEFAULT_ATOMIC_LIMITS",
@@ -354,13 +355,21 @@ def _is_plain_object(value: Any) -> bool:
     return isinstance(value, dict)
 
 
+def _identifier(kind: str, value: str) -> str:
+    """The same refusal the store's own methods make for an identifier a driver
+    would alter or PostgreSQL cannot hold, as an invalid request."""
+    if is_unstorable_identifier(value):
+        _invalid(f"{kind} must not contain U+0000 or a lone surrogate")
+    return value
+
+
 def _target_from_unknown(value: Any) -> StoreTarget:
     if not _is_plain_object(value) or value.get("kind") not in ("key", "record"):
         _invalid("invalid store target")
     if value["kind"] == "key":
         if not isinstance(value.get("key"), str):
             _invalid("key target requires a string key")
-        return {"kind": "key", "key": value["key"]}
+        return {"kind": "key", "key": _identifier("key", value["key"])}
     collection = value.get("collection")
     if (
         not isinstance(collection, str)
@@ -368,7 +377,11 @@ def _target_from_unknown(value: Any) -> StoreTarget:
         or not isinstance(value.get("id"), str)
     ):
         _invalid("record target requires string collection and id")
-    return {"kind": "record", "collection": value["collection"], "id": value["id"]}
+    return {
+        "kind": "record",
+        "collection": _identifier("collection name", value["collection"]),
+        "id": _identifier("record id", value["id"]),
+    }
 
 
 def _json_safe(value: Any, label: str) -> None:
@@ -389,11 +402,11 @@ def _normalize_operation(value: Any) -> dict[str, Any]:
             _invalid("set requires a string key")
         payload = value.get("value", UNDEFINED)
         _json_safe(payload, "set value")
-        return {"op": "set", "key": value["key"], "value": clone_json(payload)}
+        return {"op": "set", "key": _identifier("key", value["key"]), "value": clone_json(payload)}
     if op == "delete":
         if not isinstance(value.get("key"), str):
             _invalid("delete requires a string key")
-        return {"op": "delete", "key": value["key"]}
+        return {"op": "delete", "key": _identifier("key", value["key"])}
     if op == "put":
         item = value.get("item")
         collection = value.get("collection")
@@ -405,7 +418,12 @@ def _normalize_operation(value: Any) -> dict[str, Any]:
         ):
             _invalid("put requires a collection and an item with a string id")
         _json_safe(value["item"], "put item")
-        return {"op": "put", "collection": value["collection"], "item": clone_json(value["item"])}
+        _identifier("record id", item["id"])
+        return {
+            "op": "put",
+            "collection": _identifier("collection name", value["collection"]),
+            "item": clone_json(value["item"]),
+        }
     if op == "remove":
         collection = value.get("collection")
         if (
@@ -414,7 +432,11 @@ def _normalize_operation(value: Any) -> dict[str, Any]:
             or not isinstance(value.get("id"), str)
         ):
             _invalid("remove requires string collection and id")
-        return {"op": "remove", "collection": value["collection"], "id": value["id"]}
+        return {
+            "op": "remove",
+            "collection": _identifier("collection name", value["collection"]),
+            "id": _identifier("record id", value["id"]),
+        }
     raise AtomicMutationRejectedError(
         "unsupported-operation", f"unsupported atomic operation: {op}"
     )
@@ -507,7 +529,7 @@ def validate_atomic_request(
         raw = request["idempotency"]
         if not _is_plain_object(raw) or not isinstance(raw.get("key"), str):
             _invalid("idempotency requires a string key")
-        idempotency = {"key": raw["key"]}
+        idempotency = {"key": _identifier("idempotency key", raw["key"])}
         if "outcome" in raw:
             _json_safe(raw["outcome"], "idempotency outcome")
             outcome = clone_json(raw["outcome"])

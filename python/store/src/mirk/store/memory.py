@@ -24,6 +24,8 @@ from .atomic import (
 from .atomic import wall_clock_ms as _wall_clock_ms
 from .filter import (
     apply_filter,
+    assert_identifier,
+    assert_target_identifiers,
     dumps_json,
     index_fields,
     json_equal,
@@ -53,6 +55,7 @@ def copy_json(value: Any) -> Any:
 def _assert_collection(collection: str) -> None:
     if len(collection) == 0:
         raise ValueError("Invalid collection name")
+    assert_identifier("collection name", collection)
 
 
 class InMemoryStore:
@@ -98,6 +101,7 @@ class InMemoryStore:
 
     # ── Key-value ────────────────────────────────────────────────────────
     def get(self, key: str) -> Any:
+        assert_identifier("key", key)
         if self._transaction_domain is not None:
             self._transaction_domain.check()
         if key not in self._kv:
@@ -105,17 +109,20 @@ class InMemoryStore:
         return copy_json(self._kv[key])
 
     def set(self, key: str, value: Any) -> None:
+        assert_identifier("key", key)
         if self._transaction_domain is not None:
             self._transaction_domain.check()
         self._kv[key] = copy_json(value)
         self._versions[target_key({"kind": "key", "key": key})] = self._new_version()
 
     def has(self, key: str) -> bool:
+        assert_identifier("key", key)
         if self._transaction_domain is not None:
             self._transaction_domain.check()
         return key in self._kv
 
     def delete(self, key: str) -> bool:
+        assert_identifier("key", key)
         if self._transaction_domain is not None:
             self._transaction_domain.check()
         if key in self._kv:
@@ -125,6 +132,7 @@ class InMemoryStore:
         return False
 
     def keys(self, prefix: str | None = None) -> list[str]:
+        assert_identifier("key", prefix)
         if self._transaction_domain is not None:
             self._transaction_domain.check()
         ordered = sorted(self._kv.keys())
@@ -155,6 +163,7 @@ class InMemoryStore:
         self._collection(collection)
 
     def getById(self, collection: str, id: str) -> Any:
+        assert_identifier("record id", id)
         if self._transaction_domain is not None:
             self._transaction_domain.check()
         item = self._collection(collection).get(id, _MISSING)
@@ -169,6 +178,7 @@ class InMemoryStore:
         item_id = item.get("id")
         if not isinstance(item_id, str):
             raise ValueError("Collection items must have a string id")
+        assert_identifier("record id", item_id)
         col[item_id] = copy_json(item)
         self._versions[target_key({"kind": "record", "collection": collection, "id": item_id})] = (
             self._new_version()
@@ -176,6 +186,7 @@ class InMemoryStore:
         return item
 
     def remove(self, collection: str, id: str) -> bool:
+        assert_identifier("record id", id)
         if self._transaction_domain is not None:
             self._transaction_domain.check()
         col = self._collection(collection)
@@ -225,6 +236,7 @@ class InMemoryStore:
         return {"value": None if value is _MISSING else value, "version": version}
 
     def getVersioned(self, target: dict[str, Any]) -> dict[str, Any] | None:
+        assert_target_identifiers(target)
         if self._transaction_domain is not None:
             self._transaction_domain.check()
         """The value at a target and the token identifying this exact revision."""

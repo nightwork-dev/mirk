@@ -1,4 +1,5 @@
 import { canonicalJson } from "../canonical.js";
+import { isUnstorableIdentifier } from "../identifier.js";
 import type { LogCursor, LogListOptions } from "./types.js";
 
 export type LogInputErrorCode =
@@ -25,8 +26,6 @@ Object.defineProperty(LogInputError.prototype, "name", {
   enumerable: false,
 });
 
-const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
-
 /** A stream name is a non-empty string every backend can store and tell apart:
  *  U+0000 does not fit PostgreSQL text, and a driver turns a lone surrogate into
  *  U+FFFD, which would make two names one. Every backend refuses both, so a name
@@ -35,7 +34,7 @@ export function assertStream(stream: unknown): asserts stream is string {
   if (typeof stream !== "string" || stream.length === 0) {
     throw new LogInputError("invalid-stream", "log stream must be a non-empty string");
   }
-  if (stream.includes("\u0000") || LONE_SURROGATE.test(stream)) {
+  if (isUnstorableIdentifier(stream)) {
     throw new LogInputError("invalid-stream", "log stream must not contain U+0000 or a lone surrogate");
   }
 }

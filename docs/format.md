@@ -72,7 +72,10 @@ A Rust `String` is not a lossless replacement for that decoded string model. A r
 preserve such escapes/code units, use a compatible representation, or explicitly reject that value.
 It must not silently replace it with U+FFFD. Lone surrogates are **not** portable SQL TEXT
 identifiers: keys, record IDs, collection names, and bound filter values require valid Unicode
-scalar strings for cross-language operation. The source adapters do not add an identity escape codec.
+scalar strings for cross-language operation. The source adapters do not add an identity escape codec;
+they refuse an identifier with a lone surrogate or U+0000, and a filter string with a lone surrogate,
+before any write. A reader meeting such an identifier in an older file (the driver wrote U+FFFD) reads
+it as the stored text.
 
 Portable JSON numbers have JavaScript binary64 semantics. Integers beyond the exact safe-integer
 range are not portable arbitrary-precision integers. Python normalizes numbers to the shared

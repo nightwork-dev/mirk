@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from typing import Any, Literal, cast
 
 from .canonical import canonical_json
@@ -27,9 +28,12 @@ __all__ = [
     "StoreFilterError",
     "StoreFilterErrorCode",
     "apply_filter",
+    "assert_identifier",
+    "assert_target_identifiers",
     "dumps_json",
     "in_range",
     "index_fields",
+    "is_unstorable_identifier",
     "json_equal",
     "matches_where",
     "normalize_json_numbers",
@@ -55,6 +59,8 @@ StoreFilterErrorCode = Literal[
     "non-finite-number",
     "too-many-in-values",
     "invalid-index-fields",
+    "invalid-identifier",
+    "invalid-filter-string",
 ]
 
 RANGE_OPERATORS = ("gt", "gte", "lt", "lte")
@@ -70,6 +76,43 @@ class StoreFilterError(ValueError):
     def __init__(self, code: StoreFilterErrorCode, message: str) -> None:
         super().__init__(message)
         self.code: StoreFilterErrorCode = code
+
+
+_LONE_SURROGATE = re.compile("[\ud800-\udfff]")
+
+INVALID_FILTER_STRING_MESSAGE = "filter value must not contain a lone surrogate"
+
+
+def is_unstorable_identifier(text: str) -> bool:
+    """True when ``text`` holds U+0000 or a lone surrogate. A SQL driver turns a lone
+    surrogate into U+FFFD, so two identifiers would become one, and PostgreSQL text
+    holds no U+0000. Every backend refuses both at the port."""
+    return "\u0000" in text or _LONE_SURROGATE.search(text) is not None
+
+
+def assert_identifier(kind: str, value: object) -> None:
+    """Refuse a key, collection name, record id or namespace that holds U+0000 or a
+    lone surrogate. A value that is not a string is left to the backend's own checks."""
+    if isinstance(value, str) and is_unstorable_identifier(value):
+        raise StoreFilterError(
+            "invalid-identifier", f"{kind} must not contain U+0000 or a lone surrogate"
+        )
+
+
+def assert_target_identifiers(target: dict[str, Any]) -> None:
+    """Refuse a versioned-read target's identifiers as the store's own methods do."""
+    if target.get("kind") == "key":
+        assert_identifier("key", target.get("key"))
+    else:
+        assert_identifier("collection name", target.get("collection"))
+        assert_identifier("record id", target.get("id"))
+
+
+def _assert_filter_string(value: object) -> None:
+    """A string in a filter can never match what is stored, because a stored
+    identifier or value with a lone surrogate is not kept as written."""
+    if isinstance(value, str) and _LONE_SURROGATE.search(value):
+        raise StoreFilterError("invalid-filter-string", INVALID_FILTER_STRING_MESSAGE)
 
 
 INVALID_INDEX_FIELDS_MESSAGE = "ensureIndex takes a field name or a non-empty list of field names."
@@ -219,6 +262,7 @@ def where_range(value: Any) -> RangeBounds | None:
     if is_scalar(value):
         if _is_non_finite_number(value):
             raise StoreFilterError("non-finite-number", NON_FINITE_NUMBER_MESSAGE)
+        _assert_filter_string(value)
         return None
     if not isinstance(value, dict):
         raise StoreFilterError("non-scalar-filter", FILTER_SCALAR_MESSAGE)
@@ -228,6 +272,7 @@ def where_range(value: Any) -> RangeBounds | None:
     bounds: RangeBounds = []
     for operator, bound in entries.items():
         if isinstance(bound, str) or (_is_number(bound) and _is_finite_number(bound)):
+            _assert_filter_string(bound)
             bounds.append((operator, normalize_json_numbers(bound)))
         else:
             raise StoreFilterError("invalid-range-bound", INVALID_RANGE_BOUND_MESSAGE)
@@ -267,6 +312,7 @@ def validate_in_values(values: list[Any]) -> None:
     if len(values) > MAX_IN_VALUES:
         raise StoreFilterError("too-many-in-values", TOO_MANY_IN_VALUES_MESSAGE)
     for value in values:
+        _assert_filter_string(value)
         if not is_scalar(value):
             raise StoreFilterError("non-scalar-in-value", IN_SCALAR_MESSAGE)
         if _is_non_finite_number(value):

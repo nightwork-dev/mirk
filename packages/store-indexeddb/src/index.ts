@@ -1,6 +1,6 @@
 import { StoreFilterError, compareCodePoints } from "@mirk/store";
 import type { AsyncStore, AsyncStoreIndexes, StoreFilter, StoreMeta } from "@mirk/store";
-import { assertWhere, indexFields, inRange, whereCondition } from "@mirk/store/sql";
+import { assertIdentifier, assertTargetIdentifiers, assertWhere, indexFields, inRange, whereCondition } from "@mirk/store/sql";
 import type {
   AsyncAtomicMutationStore,
   AsyncReceiptPruning,
@@ -330,6 +330,7 @@ export class IndexedDbAdapter implements IndexedDbStore {
   }
 
   async get<T>(key: string): Promise<T | null> {
+    assertIdentifier("key", key);
     return this.run([STORE_KV], "readonly", (tx, finish, fail) => {
       onResult<KvRow | undefined>(tx.objectStore(STORE_KV).get(key), fail, (row) => {
         finish(row === undefined || row.value === undefined ? null : (row.value as T));
@@ -338,6 +339,7 @@ export class IndexedDbAdapter implements IndexedDbStore {
   }
 
   async set<T>(key: string, value: T): Promise<void> {
+    assertIdentifier("key", key);
     return this.run([STORE_KV, STORE_VERSIONS, STORE_META], "readwrite", (tx, finish, fail) => {
       onResult<MetaRow | undefined>(tx.objectStore(STORE_META).get(META_KEY), fail, (meta) => {
         const state = meta ?? this.newMeta();
@@ -353,12 +355,14 @@ export class IndexedDbAdapter implements IndexedDbStore {
   }
 
   async has(key: string): Promise<boolean> {
+    assertIdentifier("key", key);
     return this.run([STORE_KV], "readonly", (tx, finish, fail) => {
       onResult(tx.objectStore(STORE_KV).getKey(key), fail, (found) => finish(found !== undefined));
     });
   }
 
   async delete(key: string): Promise<boolean> {
+    assertIdentifier("key", key);
     return this.run([STORE_KV, STORE_VERSIONS], "readwrite", (tx, finish, fail) => {
       onResult(tx.objectStore(STORE_KV).getKey(key), fail, (found) => {
         const existed = found !== undefined;
@@ -372,6 +376,7 @@ export class IndexedDbAdapter implements IndexedDbStore {
   }
 
   async keys(prefix?: string): Promise<string[]> {
+    assertIdentifier("key", prefix);
     return this.run([STORE_KV], "readonly", (tx, finish, fail) => {
       onResult(tx.objectStore(STORE_KV).getAllKeys(), fail, (keys) => {
         const all = keys as string[];
@@ -398,6 +403,7 @@ export class IndexedDbAdapter implements IndexedDbStore {
   }
 
   async getById<T>(collection: string, id: string): Promise<T | null> {
+    assertIdentifier("record id", id);
     assertCollectionName(collection);
     return this.run([STORE_RECORDS], "readonly", (tx, finish, fail) => {
       onResult<RecordRow | undefined>(tx.objectStore(STORE_RECORDS).get([collection, id]), fail, (row) => {
@@ -407,6 +413,7 @@ export class IndexedDbAdapter implements IndexedDbStore {
   }
 
   async put<T extends { id: string }>(collection: string, item: T): Promise<T> {
+    assertIdentifier("record id", item.id);
     assertCollectionName(collection);
     return this.run([STORE_RECORDS, STORE_META, STORE_VERSIONS], "readwrite", (tx, finish, fail) => {
       const records = tx.objectStore(STORE_RECORDS);
@@ -429,6 +436,7 @@ export class IndexedDbAdapter implements IndexedDbStore {
   }
 
   async remove(collection: string, id: string): Promise<boolean> {
+    assertIdentifier("record id", id);
     assertCollectionName(collection);
     return this.run([STORE_RECORDS, STORE_VERSIONS], "readwrite", (tx, finish, fail) => {
       onResult(tx.objectStore(STORE_RECORDS).getKey([collection, id]), fail, (found) => {
@@ -459,6 +467,7 @@ export class IndexedDbAdapter implements IndexedDbStore {
   }
 
   async getVersioned<T>(target: StoreTarget): Promise<VersionedStoreValue<T> | null> {
+    assertTargetIdentifiers(target);
     if (target.kind === "record") assertCollectionName(target.collection);
     const valueStore = target.kind === "key" ? STORE_KV : STORE_RECORDS;
     return this.run([valueStore, STORE_VERSIONS], "readonly", (tx, finish, fail) => {
@@ -924,6 +933,7 @@ function stampReceipts(tx: IDBTransaction, now: number): void {
 
 function assertCollectionName(collection: string): void {
   if (collection.length === 0) throw new Error("Invalid collection name");
+  assertIdentifier("collection name", collection);
 }
 
 /** Validate a complete generic backup before any destructive operation: row

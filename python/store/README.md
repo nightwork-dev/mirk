@@ -327,9 +327,12 @@ differing.
   `JSON.stringify` does with those values).
 - **Lone surrogates** (an unpaired UTF-16 code unit) are contractual as
   stored VALUES on both languages, escaped the same way in JSON. They are not
-  contractual as identifiers: a key, record id, collection name, or filter
-  value containing one is bound as SQLite TEXT. Python's `sqlite3` refuses to
-  encode it; TypeScript's better-sqlite3 silently replaces it with U+FFFD.
+  allowed as identifiers: a key, record id, collection name or namespace
+  containing one, or U+0000, raises `StoreFilterError` (`invalid-identifier`)
+  on every backend, as in TypeScript, and a lone surrogate in a filter string
+  raises `invalid-filter-string`. Before this check, Python's `sqlite3` refused
+  to encode one while TypeScript's better-sqlite3 silently replaced it with
+  U+FFFD.
 - **`keys()` ordering, `count` with `limit`/`offset`, negative `limit`,
   `where`/`listWhereIn` on non-scalar values, and boolean vs. `1`
   distinguishing** all had a TypeScript backend disagree with itself

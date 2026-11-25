@@ -1,3 +1,4 @@
+import { hasLoneSurrogate, isUnstorableIdentifier } from "./identifier.js";
 import { MIRK_SCHEMA_VERSION } from "./sql-format.js";
 export {
   MIRK_SCHEMA_VERSION,
@@ -64,9 +65,12 @@ export type StoreFilterErrorCode =
   | "invalid-range-bound"
   | "non-finite-number"
   | "too-many-in-values"
-  | "invalid-index-fields";
+  | "invalid-index-fields"
+  | "invalid-identifier"
+  | "invalid-filter-string";
 
-/** Thrown for a `where` or IN value that is not a JSON scalar or a range, a
+/** Thrown for an identifier a store cannot hold faithfully (`invalid-identifier`),
+ *  a `where` or IN value that is not a JSON scalar or a range, a
  *  number that is not finite, a range bound that is not a finite number or a
  *  string, and an IN list longer than `MAX_IN_VALUES`. */
 export class StoreFilterError extends Error {
@@ -85,6 +89,53 @@ Object.defineProperty(StoreFilterError.prototype, "name", {
   configurable: true,
   enumerable: false,
 });
+
+export { hasLoneSurrogate, isUnstorableIdentifier };
+
+/** What an identifier is called in the error. */
+export type IdentifierKind = "key" | "collection name" | "record id" | "namespace";
+
+/** Refuse a key, collection name, record id or namespace that holds U+0000 or a
+ *  lone surrogate. A SQL driver turns a lone surrogate into U+FFFD, so two
+ *  different identifiers would become one; PostgreSQL text holds no U+0000. Every
+ *  backend refuses both at the port, so an identifier that works on one backend
+ *  works on all. Values inside records are not identifiers and are untouched. A
+ *  value that is not a string is left to the backend's own checks. */
+export function assertIdentifier(kind: IdentifierKind, value: unknown): void {
+  if (typeof value !== "string") return;
+  if (isUnstorableIdentifier(value)) {
+    throw new StoreFilterError(
+      "invalid-identifier",
+      `${kind} must not contain U+0000 or a lone surrogate`,
+    );
+  }
+}
+
+/** The identifiers of a versioned-read target, refused as the store's own
+ *  methods refuse them. */
+export function assertTargetIdentifiers(
+  target:
+    | { readonly kind: "key"; readonly key: string }
+    | { readonly kind: "record"; readonly collection: string; readonly id: string },
+): void {
+  if (target.kind === "key") {
+    assertIdentifier("key", target.key);
+  } else {
+    assertIdentifier("collection name", target.collection);
+    assertIdentifier("record id", target.id);
+  }
+}
+
+export const INVALID_FILTER_STRING_MESSAGE =
+  "filter value must not contain a lone surrogate";
+
+/** A string in a filter can never match what is stored, because a stored
+ *  identifier or value with a lone surrogate is not kept as written. */
+function assertFilterString(value: unknown): void {
+  if (typeof value === "string" && hasLoneSurrogate(value)) {
+    throw new StoreFilterError("invalid-filter-string", INVALID_FILTER_STRING_MESSAGE);
+  }
+}
 
 export type StoreRangeOperator = "gt" | "gte" | "lt" | "lte";
 
@@ -133,6 +184,7 @@ export function whereCondition(value: unknown): WhereCondition {
         NON_FINITE_NUMBER_MESSAGE,
       );
     }
+    assertFilterString(value);
     return { kind: "equals", value };
   }
   if (
@@ -156,6 +208,7 @@ export function whereCondition(value: unknown): WhereCondition {
       typeof bound === "string" ||
       (typeof bound === "number" && Number.isFinite(bound))
     ) {
+      assertFilterString(bound);
       return [operator as StoreRangeOperator, bound] as const;
     }
     throw new StoreFilterError(
@@ -319,6 +372,7 @@ export function assertInValues(values: readonly unknown[]): void {
     );
   }
   for (const value of values) {
+    assertFilterString(value);
     if (typeof value === "number") {
       if (!Number.isFinite(value))
         throw new StoreFilterError(

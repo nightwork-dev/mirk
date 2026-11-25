@@ -169,6 +169,29 @@ kv.remove("posts", "p1");
 kv.keys("user:"); // key-value keys starting with "user:", in code point order
 ```
 
+### Identifiers
+
+A key, a collection name, a record id and a namespace name must not contain U+0000 or a lone
+surrogate. Every store refuses one with `StoreFilterError` (code `invalid-identifier`; a namespace
+throws `NamespaceError` with `invalid-namespace`, an atomic request is rejected as
+`invalid-request`, and the Markdown store throws `MarkdownStoreError` with `invalid-record-id`).
+The refusal comes before any write, on every backend and in both languages, for every operation
+that names the identifier, reads included. A lone surrogate in a `where`, range or `listWhereIn`
+string is refused too (`invalid-filter-string`), because it can never match what was stored.
+
+The reason: the SQLite drivers turn a lone surrogate into U+FFFD when they bind it, so two
+different identifiers became one row, and PostgreSQL text holds no U+0000. A surrogate pair and
+U+FFFD are ordinary and stay distinct. Values inside records are not identifiers: a lone surrogate
+in a record's string is kept as it was written (see `docs/format.md`).
+
+The in-memory store and the IndexedDB adapter used to accept such identifiers and now refuse them,
+so code that runs on memory in tests behaves as it will on SQLite or PostgreSQL. A file written
+before this check holds U+FFFD where the driver replaced a surrogate; it reads as before, under the
+replaced identifier. A browser database that holds a lone-surrogate identifier still lists it
+through `list()` and `keys()` and exports it, but `get`, `has` and `remove` by that identifier are
+refused. The log, search and vector ports apply the same rule to stream names only (see below);
+their ids and collection names are not checked yet.
+
 ### Declared indexes
 
 `kv.ensureIndex(collection, field)` declares that queries filter or sort on `field`. Call it on

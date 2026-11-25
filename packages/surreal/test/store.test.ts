@@ -288,7 +288,8 @@ describe("SurrealStoreAdapter (AsyncStore)", () => {
   it("a plain overwrite of a record that held a lone surrogate drops the codec marker", async () => {
     await store.put("codec", { id: "a", text: "x\udc00y" });
     expect(await store.getById("codec", "a")).toEqual({ id: "a", text: "x\udc00y" });
-    expect(await store.list("codec", { where: { text: "x\udc00y" } })).toHaveLength(1);
+    expect(await store.list("codec")).toHaveLength(1);
+    await expect(store.list("codec", { where: { text: "x\udc00y" } })).rejects.toMatchObject({ code: "invalid-filter-string" });
     await store.put("codec", { id: "a", text: "plain" });
     expect(await store.getById("codec", "a")).toEqual({ id: "a", text: "plain" });
     const raw = await connection.query<unknown[][]>("SELECT * FROM type::table($table)", {

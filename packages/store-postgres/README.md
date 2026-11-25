@@ -83,6 +83,7 @@ ordering, and counting (see [Contract semantics](#contract-semantics)). The diff
 - The atomic request limits default to the portable remote limits (`DEFAULT_ATOMIC_LIMITS`), not
   the in-process ones. Override them with the `atomicLimits` option.
 - No vectors.
+- Identifiers follow the shared rule: a key, collection name or record id with U+0000 or a lone surrogate is refused with `StoreFilterError` (`invalid-identifier`), as on every store (see [Identifiers](../store/README.md#identifiers)).
 
 The adapter replays the shared store conformance corpus, including the atomic scenarios. Its test
 suite names each skipped scenario with one of the differences above.

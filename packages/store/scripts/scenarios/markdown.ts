@@ -67,6 +67,12 @@ export const scenarios = [
     check("get", "items"),
   ]),
   scenario("kv-empty-key-is-rejected", [failure("set", "", 1), check("files")]),
+  scenario("kv-key-with-nul-or-lone-surrogate-is-rejected", [
+    failure("set", "k\u0000", 1),
+    failure("set", "k\ud800", 1),
+    failure("put", "things", { id: "a\udc00", text: "bad" }),
+    check("files"),
+  ]),
   scenario("kv-encoded-names", [
     setup("set", "../x", 1),
     setup("set", "é/🌱", 2),

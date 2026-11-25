@@ -1,3 +1,4 @@
+import { assertTargetIdentifiers } from "../sql.js";
 import { type SqliteDb } from "./sqlite-driver.js";
 import type {
   AtomicMutationLimits,
@@ -64,6 +65,7 @@ export abstract class SqliteAtomicFacet
   }
 
   getVersioned<T>(target: StoreTarget): VersionedStoreValue<T> | null {
+    assertTargetIdentifiers(target);
     return this.readVersionedTarget<T>(target);
   }
 

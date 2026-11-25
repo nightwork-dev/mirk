@@ -6,6 +6,7 @@
 import type { AsyncStore, SyncStore } from "./types.js";
 // `order.ts` and `canonical.ts` are dependency-free, so this keeps the module
 // dependency-free.
+import { isUnstorableIdentifier } from "./identifier.js";
 import { compareCodePoints } from "./order.js";
 import { canonicalJson, isPlainObject, sha256Hex } from "./canonical.js";
 
@@ -412,6 +413,14 @@ function invalid(message: string): never {
   throw new AtomicMutationRejectedError("invalid-request", message);
 }
 
+/** The same refusal the store's own methods make for an identifier a driver
+ *  would alter or PostgreSQL cannot hold, as an invalid request. */
+function identifier(kind: string, value: string): string {
+  if (isUnstorableIdentifier(value))
+    invalid(`${kind} must not contain U+0000 or a lone surrogate`);
+  return value;
+}
+
 function targetFromUnknown(value: unknown): StoreTarget {
   if (
     !isPlainObject(value) ||
@@ -421,7 +430,7 @@ function targetFromUnknown(value: unknown): StoreTarget {
   if (value.kind === "key") {
     if (typeof value.key !== "string")
       invalid("key target requires a string key");
-    return { kind: "key", key: value.key };
+    return { kind: "key", key: identifier("key", value.key) };
   }
   if (
     typeof value.collection !== "string" ||
@@ -430,7 +439,11 @@ function targetFromUnknown(value: unknown): StoreTarget {
   ) {
     invalid("record target requires string collection and id");
   }
-  return { kind: "record", collection: value.collection, id: value.id };
+  return {
+    kind: "record",
+    collection: identifier("collection name", value.collection),
+    id: identifier("record id", value.id),
+  };
 }
 
 function jsonSafe(value: unknown, label: string): asserts value is JsonValue {
@@ -477,11 +490,15 @@ function normalizeOperation(value: unknown): AtomicStoreOperation {
     case "set":
       if (typeof value.key !== "string") invalid("set requires a string key");
       jsonSafe(value.value, "set value");
-      return { op: "set", key: value.key, value: cloneJson(value.value) };
+      return {
+        op: "set",
+        key: identifier("key", value.key),
+        value: cloneJson(value.value),
+      };
     case "delete":
       if (typeof value.key !== "string")
         invalid("delete requires a string key");
-      return { op: "delete", key: value.key };
+      return { op: "delete", key: identifier("key", value.key) };
     case "put":
       if (
         typeof value.collection !== "string" ||
@@ -492,9 +509,10 @@ function normalizeOperation(value: unknown): AtomicStoreOperation {
         invalid("put requires a collection and an item with a string id");
       }
       jsonSafe(value.item, "put item");
+      identifier("record id", value.item.id);
       return {
         op: "put",
-        collection: value.collection,
+        collection: identifier("collection name", value.collection),
         item: cloneJson(value.item) as { id: string } & JsonObject,
       };
     case "remove":
@@ -504,7 +522,11 @@ function normalizeOperation(value: unknown): AtomicStoreOperation {
         typeof value.id !== "string"
       )
         invalid("remove requires string collection and id");
-      return { op: "remove", collection: value.collection, id: value.id };
+      return {
+        op: "remove",
+        collection: identifier("collection name", value.collection),
+        id: identifier("record id", value.id),
+      };
     default:
       throw new AtomicMutationRejectedError(
         "unsupported-operation",
@@ -589,7 +611,7 @@ export function validateAtomicRequest(
       typeof request.idempotency.key !== "string"
     )
       invalid("idempotency requires a string key");
-    idempotency = { key: request.idempotency.key };
+    idempotency = { key: identifier("idempotency key", request.idempotency.key) };
     if ("outcome" in request.idempotency) {
       jsonSafe(request.idempotency.outcome, "idempotency outcome");
       outcome = cloneJson(request.idempotency.outcome);

@@ -37,6 +37,8 @@ from .filter import (
     FILTER_SCALAR_MESSAGE,
     IN_SCALAR_MESSAGE,
     StoreFilterError,
+    assert_identifier,
+    assert_target_identifiers,
     dumps_json,
     index_fields,
     is_scalar,
@@ -424,6 +426,7 @@ def legacy_collection_table(collection: str) -> str:
     """The pre-registry physical name for a collection: sanitized, then hashed."""
     if len(collection) == 0:
         raise ValueError("Invalid collection name")
+    assert_identifier("collection name", collection)
     sanitized = _UNSAFE_TABLE_CHARS.sub("_", collection)
     return f"c_{sanitized}_{hash_name(collection)}"
 
@@ -686,6 +689,7 @@ class SqliteStore:
 
     # ── Key-value ────────────────────────────────────────────────────────
     def get(self, key: str) -> Any:
+        assert_identifier("key", key)
         from .transaction import check_sqlite_caller
 
         check_sqlite_caller(self._db)
@@ -695,6 +699,7 @@ class SqliteStore:
         return json.loads(row[0])
 
     def set(self, key: str, value: Any) -> None:
+        assert_identifier("key", key)
         from .transaction import check_sqlite_caller
 
         check_sqlite_caller(self._db)
@@ -709,12 +714,14 @@ class SqliteStore:
             self._write_version("key", "", key)
 
     def has(self, key: str) -> bool:
+        assert_identifier("key", key)
         from .transaction import check_sqlite_caller
 
         check_sqlite_caller(self._db)
         return self._db.execute("SELECT 1 FROM _kv WHERE key = ?", (key,)).fetchone() is not None
 
     def delete(self, key: str) -> bool:
+        assert_identifier("key", key)
         from .transaction import check_sqlite_caller
 
         check_sqlite_caller(self._db)
@@ -726,6 +733,7 @@ class SqliteStore:
         return deleted
 
     def keys(self, prefix: str | None = None) -> list[str]:
+        assert_identifier("key", prefix)
         from .transaction import check_sqlite_caller
 
         check_sqlite_caller(self._db)
@@ -786,6 +794,7 @@ class SqliteStore:
         self._statistics.auto("index")
 
     def getById(self, collection: str, id: str) -> Any:
+        assert_identifier("record id", id)
         from .transaction import check_sqlite_caller
 
         check_sqlite_caller(self._db)
@@ -803,6 +812,7 @@ class SqliteStore:
         item_id = item.get("id")
         if not isinstance(item_id, str):
             raise ValueError("Collection items must have a string id")
+        assert_identifier("record id", item_id)
         encoded = dumps_json(item)
         with self._write():
             self._db.execute(
@@ -815,6 +825,7 @@ class SqliteStore:
         return item
 
     def remove(self, collection: str, id: str) -> bool:
+        assert_identifier("record id", id)
         from .transaction import check_sqlite_caller
 
         check_sqlite_caller(self._db)
@@ -888,6 +899,7 @@ class SqliteStore:
         return {"value": json.loads(encoded), "version": str(version)}
 
     def getVersioned(self, target: dict[str, Any]) -> dict[str, Any] | None:
+        assert_target_identifiers(target)
         from .transaction import check_sqlite_caller
 
         check_sqlite_caller(self._db)

@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from typing import Any, Literal, cast
 
 from .atomic import AtomicMutationRejectedError, validate_atomic_request
+from .filter import is_unstorable_identifier
 from .types import (
     JsonObject,
     StoreFilter,
@@ -41,6 +42,10 @@ def _assert_namespace(namespace: str) -> None:
         raise NamespaceError(
             "invalid-namespace",
             "namespace must be non-empty and must not contain the unit separator",
+        )
+    if is_unstorable_identifier(namespace):
+        raise NamespaceError(
+            "invalid-namespace", "namespace must not contain U+0000 or a lone surrogate"
         )
 
 

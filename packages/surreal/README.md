@@ -227,7 +227,9 @@ SurrealDB strings are UTF-8. A string value that holds a lone UTF-16 surrogate i
 UTF-16 code units and read back unchanged. The record's `mirk_codec` field lists the path of each
 string stored this way, and reads decode only those paths, so other byte values in the same record
 stay bytes. Object keys, record ids, and KV keys are stored as
-SurrealDB strings, so a lone surrogate in one of them becomes U+FFFD. SurrealDB rejects an empty
+SurrealDB strings, so a lone surrogate in an object key would become U+FFFD. A record id, KV key or
+collection name with a lone surrogate or U+0000 is refused with `StoreFilterError`
+(`invalid-identifier`), and so is a lone surrogate in a filter value (`invalid-filter-string`). SurrealDB rejects an empty
 record id, so the empty id and the empty KV key are stored under the array id `[""]`.
 
 ### Limits

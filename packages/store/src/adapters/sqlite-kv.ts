@@ -16,6 +16,7 @@ import {
   buildEnsureIndexSql,
   COLLECTION_TABLE_KIND,
   COLLECTION_TABLE_PREFIX,
+  assertIdentifier,
 } from "../sql.js";
 import { runTableResolution } from "./sqlite-registry.js";
 import { SqliteAtomicFacet } from "./sqlite-atomic.js";
@@ -51,6 +52,7 @@ export class SqliteKvFacet
    *  that sanitize and hash alike never share one table. */
   private tableName(collection: string): string {
     if (collection.length === 0) throw new Error("Invalid collection name");
+    assertIdentifier("collection name", collection);
     const cached = this.resolvedTables.get(collection);
     if (cached !== undefined) return cached;
     const table = runTableResolution(
@@ -87,6 +89,7 @@ export class SqliteKvFacet
   }
 
   get<T>(key: string): T | null {
+    assertIdentifier("key", key);
     const row = this.db
       .prepare("SELECT value FROM _kv WHERE key = ?")
       .get(key) as { value: string } | undefined;
@@ -95,6 +98,7 @@ export class SqliteKvFacet
   }
 
   set<T>(key: string, value: T): void {
+    assertIdentifier("key", key);
     this.db.transaction(() => {
       this.db
         .prepare(
@@ -107,12 +111,14 @@ export class SqliteKvFacet
   }
 
   has(key: string): boolean {
+    assertIdentifier("key", key);
     return (
       this.db.prepare("SELECT 1 FROM _kv WHERE key = ?").get(key) !== undefined
     );
   }
 
   delete(key: string): boolean {
+    assertIdentifier("key", key);
     return this.db.transaction(() => {
       const deleted =
         this.db.prepare("DELETE FROM _kv WHERE key = ?").run(key).changes > 0;
@@ -122,6 +128,7 @@ export class SqliteKvFacet
   }
 
   keys(prefix?: string): string[] {
+    assertIdentifier("key", prefix);
     if (prefix) {
       // Escape LIKE wildcards so the prefix matches LITERALLY (startsWith), not as
       // a pattern — matches the in-memory reference's `key.startsWith(prefix)`.
@@ -180,6 +187,7 @@ export class SqliteKvFacet
   }
 
   getById<T>(collection: string, id: string): T | null {
+    assertIdentifier("record id", id);
     const table = this.ensureTable(collection);
     const row = this.db
       .prepare(`SELECT data FROM ${table} WHERE id = ?`)
@@ -189,6 +197,7 @@ export class SqliteKvFacet
   }
 
   put<T extends { id: string }>(collection: string, item: T): T {
+    assertIdentifier("record id", item.id);
     const table = this.ensureTable(collection);
     this.db.transaction(() => {
       this.db
@@ -203,6 +212,7 @@ export class SqliteKvFacet
   }
 
   remove(collection: string, id: string): boolean {
+    assertIdentifier("record id", id);
     const table = this.ensureTable(collection);
     return this.db.transaction(() => {
       const removed =

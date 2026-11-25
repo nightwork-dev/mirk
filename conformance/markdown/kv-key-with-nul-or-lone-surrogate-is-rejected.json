@@ -1,0 +1,71 @@
+{
+  "id": "markdown/kv-key-with-nul-or-lone-surrogate-is-rejected",
+  "title": "kv key with nul or lone surrogate is rejected",
+  "ports": [
+    "store_markdown"
+  ],
+  "capabilities": [],
+  "steps": [
+    {
+      "op": "configure",
+      "args": [
+        {}
+      ]
+    },
+    {
+      "op": "failure",
+      "args": [
+        "set",
+        [
+          "k\u0000",
+          1
+        ]
+      ],
+      "expect": {
+        "value": {
+          "code": "invalid-record-id"
+        }
+      }
+    },
+    {
+      "op": "failure",
+      "args": [
+        "set",
+        [
+          "k\ud800",
+          1
+        ]
+      ],
+      "expect": {
+        "value": {
+          "code": "invalid-record-id"
+        }
+      }
+    },
+    {
+      "op": "failure",
+      "args": [
+        "put",
+        [
+          "things",
+          {
+            "id": "a\udc00",
+            "text": "bad"
+          }
+        ]
+      ],
+      "expect": {
+        "value": {
+          "code": "invalid-record-id"
+        }
+      }
+    },
+    {
+      "op": "files",
+      "args": [],
+      "expect": {
+        "value": []
+      }
+    }
+  ]
+}

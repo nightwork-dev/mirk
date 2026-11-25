@@ -1,0 +1,197 @@
+{
+  "id": "store/atomic/refuses-identifiers-with-nul-or-a-lone-surrogate",
+  "title": "an atomic request naming a key, collection, record id or idempotency key with U+0000 or a lone surrogate is rejected as invalid and writes nothing",
+  "ports": [
+    "atomic"
+  ],
+  "capabilities": [],
+  "steps": [
+    {
+      "op": "mutateAtomically",
+      "args": [
+        {
+          "operations": [
+            {
+              "op": "set",
+              "key": "k\u0000",
+              "value": 1
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "throws": "key must not contain U+0000 or a lone surrogate"
+      }
+    },
+    {
+      "op": "mutateAtomically",
+      "args": [
+        {
+          "operations": [
+            {
+              "op": "delete",
+              "key": "k\ud800"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "throws": "key must not contain U+0000 or a lone surrogate"
+      }
+    },
+    {
+      "op": "mutateAtomically",
+      "args": [
+        {
+          "operations": [
+            {
+              "op": "put",
+              "collection": "c\ud800",
+              "item": {
+                "id": "a"
+              }
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "throws": "collection name must not contain U+0000 or a lone surrogate"
+      }
+    },
+    {
+      "op": "mutateAtomically",
+      "args": [
+        {
+          "operations": [
+            {
+              "op": "put",
+              "collection": "c",
+              "item": {
+                "id": "a\u0000"
+              }
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "throws": "record id must not contain U+0000 or a lone surrogate"
+      }
+    },
+    {
+      "op": "mutateAtomically",
+      "args": [
+        {
+          "operations": [
+            {
+              "op": "remove",
+              "collection": "c",
+              "id": "a\udc00"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "throws": "record id must not contain U+0000 or a lone surrogate"
+      }
+    },
+    {
+      "op": "mutateAtomically",
+      "args": [
+        {
+          "conditions": [
+            {
+              "target": {
+                "kind": "key",
+                "key": "k\ud800"
+              },
+              "expected": "missing"
+            }
+          ],
+          "operations": [
+            {
+              "op": "set",
+              "key": "k",
+              "value": 1
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "throws": "key must not contain U+0000 or a lone surrogate"
+      }
+    },
+    {
+      "op": "mutateAtomically",
+      "args": [
+        {
+          "operations": [
+            {
+              "op": "set",
+              "key": "k",
+              "value": 1
+            }
+          ],
+          "idempotency": {
+            "key": "i\u0000"
+          }
+        }
+      ],
+      "expect": {
+        "throws": "idempotency key must not contain U+0000 or a lone surrogate"
+      }
+    },
+    {
+      "op": "getVersioned",
+      "args": [
+        {
+          "kind": "key",
+          "key": "k\ud800"
+        }
+      ],
+      "expect": {
+        "throws": "key must not contain U+0000 or a lone surrogate"
+      }
+    },
+    {
+      "op": "mutateAtomically",
+      "args": [
+        {
+          "operations": [
+            {
+              "op": "set",
+              "key": "k�",
+              "value": 1
+            },
+            {
+              "op": "set",
+              "key": "k😀",
+              "value": 2
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "value": {
+          "status": "applied",
+          "requestDigest": "652e85415b8ff2e15238a490f13e4e9d289f2810c272e1a4cf9713d853c70b01",
+          "versions": [
+            {
+              "target": {
+                "kind": "key",
+                "key": "k�"
+              },
+              "version": "conformance-v1"
+            },
+            {
+              "target": {
+                "kind": "key",
+                "key": "k😀"
+              },
+              "version": "conformance-v2"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

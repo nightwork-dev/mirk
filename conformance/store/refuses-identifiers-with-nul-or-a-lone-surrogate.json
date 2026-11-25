@@ -1,0 +1,319 @@
+{
+  "id": "store/refuses-identifiers-with-nul-or-a-lone-surrogate",
+  "title": "a key, collection name or record id with U+0000 or a lone surrogate is refused by every operation and writes nothing, while a surrogate pair and U+FFFD are ordinary and distinct",
+  "ports": [
+    "kv",
+    "collection"
+  ],
+  "capabilities": [],
+  "steps": [
+    {
+      "op": "set",
+      "args": [
+        "k\u0000",
+        1
+      ],
+      "expect": {
+        "throws": "key must not contain U+0000 or a lone surrogate"
+      }
+    },
+    {
+      "op": "set",
+      "args": [
+        "k\ud800",
+        1
+      ],
+      "expect": {
+        "throws": "key must not contain U+0000 or a lone surrogate"
+      }
+    },
+    {
+      "op": "get",
+      "args": [
+        "k\udc00"
+      ],
+      "expect": {
+        "throws": "key must not contain U+0000 or a lone surrogate"
+      }
+    },
+    {
+      "op": "has",
+      "args": [
+        "k\u0000"
+      ],
+      "expect": {
+        "throws": "key must not contain U+0000 or a lone surrogate"
+      }
+    },
+    {
+      "op": "delete",
+      "args": [
+        "k\ud800"
+      ],
+      "expect": {
+        "throws": "key must not contain U+0000 or a lone surrogate"
+      }
+    },
+    {
+      "op": "keys",
+      "args": [
+        "k\ud800"
+      ],
+      "expect": {
+        "throws": "key must not contain U+0000 or a lone surrogate"
+      }
+    },
+    {
+      "op": "put",
+      "args": [
+        "c\u0000",
+        {
+          "id": "a"
+        }
+      ],
+      "expect": {
+        "throws": "collection name must not contain U+0000 or a lone surrogate"
+      }
+    },
+    {
+      "op": "list",
+      "args": [
+        "c\ud800"
+      ],
+      "expect": {
+        "throws": "collection name must not contain U+0000 or a lone surrogate"
+      }
+    },
+    {
+      "op": "count",
+      "args": [
+        "c\ud800"
+      ],
+      "expect": {
+        "throws": "collection name must not contain U+0000 or a lone surrogate"
+      }
+    },
+    {
+      "op": "ensureIndex",
+      "args": [
+        "c\ud800",
+        "f"
+      ],
+      "expect": {
+        "throws": "collection name must not contain U+0000 or a lone surrogate"
+      }
+    },
+    {
+      "op": "getById",
+      "args": [
+        "c\ud800",
+        "a"
+      ],
+      "expect": {
+        "throws": "collection name must not contain U+0000 or a lone surrogate"
+      }
+    },
+    {
+      "op": "remove",
+      "args": [
+        "c\u0000",
+        "a"
+      ],
+      "expect": {
+        "throws": "collection name must not contain U+0000 or a lone surrogate"
+      }
+    },
+    {
+      "op": "put",
+      "args": [
+        "c",
+        {
+          "id": "i\u0000"
+        }
+      ],
+      "expect": {
+        "throws": "record id must not contain U+0000 or a lone surrogate"
+      }
+    },
+    {
+      "op": "put",
+      "args": [
+        "c",
+        {
+          "id": "i\ud800"
+        }
+      ],
+      "expect": {
+        "throws": "record id must not contain U+0000 or a lone surrogate"
+      }
+    },
+    {
+      "op": "getById",
+      "args": [
+        "c",
+        "i\udc00"
+      ],
+      "expect": {
+        "throws": "record id must not contain U+0000 or a lone surrogate"
+      }
+    },
+    {
+      "op": "remove",
+      "args": [
+        "c",
+        "i\ud800"
+      ],
+      "expect": {
+        "throws": "record id must not contain U+0000 or a lone surrogate"
+      }
+    },
+    {
+      "op": "set",
+      "args": [
+        "k�",
+        "replacement"
+      ]
+    },
+    {
+      "op": "set",
+      "args": [
+        "k😀",
+        "pair"
+      ]
+    },
+    {
+      "op": "put",
+      "args": [
+        "c",
+        {
+          "id": "i�",
+          "v": "�"
+        }
+      ]
+    },
+    {
+      "op": "put",
+      "args": [
+        "c",
+        {
+          "id": "i😀",
+          "v": "😀"
+        }
+      ]
+    },
+    {
+      "op": "keys",
+      "args": [],
+      "expect": {
+        "value": [
+          "k�",
+          "k😀"
+        ]
+      }
+    },
+    {
+      "op": "list",
+      "args": [
+        "c",
+        {
+          "sortBy": "v"
+        }
+      ],
+      "expect": {
+        "ids": [
+          "i�",
+          "i😀"
+        ]
+      }
+    },
+    {
+      "op": "list",
+      "args": [
+        "c",
+        {
+          "where": {
+            "v": "\ud800"
+          }
+        }
+      ],
+      "expect": {
+        "throws": "filter value must not contain a lone surrogate"
+      }
+    },
+    {
+      "op": "list",
+      "args": [
+        "c",
+        {
+          "where": {
+            "v": {
+              "gte": "\udc00"
+            }
+          }
+        }
+      ],
+      "expect": {
+        "throws": "filter value must not contain a lone surrogate"
+      }
+    },
+    {
+      "op": "count",
+      "args": [
+        "c",
+        {
+          "where": {
+            "v": "\ud800"
+          }
+        }
+      ],
+      "expect": {
+        "throws": "filter value must not contain a lone surrogate"
+      }
+    },
+    {
+      "op": "list",
+      "args": [
+        "c",
+        {
+          "where": {
+            "v": "�"
+          }
+        }
+      ],
+      "expect": {
+        "ids": [
+          "i�"
+        ]
+      }
+    },
+    {
+      "op": "list",
+      "args": [
+        "c",
+        {
+          "where": {
+            "v": "😀"
+          }
+        }
+      ],
+      "expect": {
+        "ids": [
+          "i😀"
+        ]
+      }
+    },
+    {
+      "op": "getById",
+      "args": [
+        "c",
+        "i😀"
+      ],
+      "expect": {
+        "value": {
+          "id": "i😀",
+          "v": "😀"
+        }
+      }
+    }
+  ]
+}

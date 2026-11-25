@@ -27,7 +27,7 @@ import {
   resolveReceiptRetention,
   validateAtomicRequest,
 } from "@mirk/store/atomic";
-import { assertInValues, indexFields, whereCondition, type StatisticsRefresh, type StatisticsRefreshReason, type StoreRangeOperator } from "@mirk/store/sql";
+import { assertIdentifier, assertTargetIdentifiers, assertInValues, indexFields, whereCondition, type StatisticsRefresh, type StatisticsRefreshReason, type StoreRangeOperator } from "@mirk/store/sql";
 import { AsyncTransactionCoordinator } from "@mirk/store/transaction";
 import type { AsyncLogStore } from "@mirk/store/log";
 import { PostgresLogFacet } from "./postgres-log.js";
@@ -454,6 +454,7 @@ class PostgresStoreFacet implements PostgresStore {
   }
 
   async get<T>(key: string): Promise<T | null> {
+    assertIdentifier("key", key);
     const result = await this.database.query<{ value: T }>(
       `SELECT value FROM ${this.kvTable} WHERE key = $1`,
       [key],
@@ -462,11 +463,13 @@ class PostgresStoreFacet implements PostgresStore {
   }
 
   async set<T>(key: string, value: T): Promise<void> {
+    assertIdentifier("key", key);
     const encoded = encodeJson(value);
     await this.write(() => this.writeKey(key, encoded));
   }
 
   async has(key: string): Promise<boolean> {
+    assertIdentifier("key", key);
     const result = await this.database.query(
       `SELECT 1 FROM ${this.kvTable} WHERE key = $1`,
       [key],
@@ -475,10 +478,12 @@ class PostgresStoreFacet implements PostgresStore {
   }
 
   async delete(key: string): Promise<boolean> {
+    assertIdentifier("key", key);
     return this.write(() => this.deleteKey(key));
   }
 
   async keys(prefix?: string): Promise<string[]> {
+    assertIdentifier("key", prefix);
     const result = prefix === undefined
       ? await this.database.query<{ key: string }>(`SELECT key FROM ${this.kvTable} ORDER BY key COLLATE "C"`)
       : await this.database.query<{ key: string }>(
@@ -490,6 +495,7 @@ class PostgresStoreFacet implements PostgresStore {
   }
 
   async list<T>(collection: string, filter?: StoreFilter): Promise<T[]> {
+    assertIdentifier("collection name", collection);
     const query = buildListQuery(this.recordsTable, collection, filter);
     const result = await this.database.query<{ data: T }>(query.sql, query.values);
     return result.rows.map((row) => row.data);
@@ -501,6 +507,7 @@ class PostgresStoreFacet implements PostgresStore {
     values: readonly unknown[],
     filter?: StoreFilter,
   ): Promise<T[]> {
+    assertIdentifier("collection name", collection);
     if (values.length === 0) return [];
     const query = buildListQuery(this.recordsTable, collection, filter, { field, values });
     const result = await this.database.query<{ data: T }>(query.sql, query.values);
@@ -514,6 +521,7 @@ class PostgresStoreFacet implements PostgresStore {
    *  which serves equality on its leading fields and a number range on the
    *  next. */
   async ensureIndex(collection: string, fields: string | readonly string[]): Promise<void> {
+    assertIdentifier("collection name", collection);
     const declared = indexFields(fields);
     if (declared.some((field) => field.includes("\u0000"))) return;
     const name = createHash("sha256").update([collection, ...declared].join("\u0000")).digest("hex").slice(0, 32);
@@ -545,6 +553,8 @@ class PostgresStoreFacet implements PostgresStore {
   }
 
   async getById<T>(collection: string, id: string): Promise<T | null> {
+    assertIdentifier("collection name", collection);
+    assertIdentifier("record id", id);
     const result = await this.database.query<{ data: T }>(
       `SELECT data FROM ${this.recordsTable} WHERE collection = $1 AND id = $2`,
       [collection, id],
@@ -553,16 +563,21 @@ class PostgresStoreFacet implements PostgresStore {
   }
 
   async put<T extends { id: string }>(collection: string, item: T): Promise<T> {
+    assertIdentifier("collection name", collection);
+    assertIdentifier("record id", item.id);
     const encoded = encodeJson(item);
     await this.write(() => this.writeRecord(collection, item.id, encoded));
     return item;
   }
 
   async remove(collection: string, id: string): Promise<boolean> {
+    assertIdentifier("collection name", collection);
+    assertIdentifier("record id", id);
     return this.write(() => this.deleteRecord(collection, id));
   }
 
   async count(collection: string, filter?: StoreFilter): Promise<number> {
+    assertIdentifier("collection name", collection);
     const query = buildWhere(collection, filter?.where);
     const result = await this.database.query<{ count: string }>(
       `SELECT count(*)::text AS count FROM ${this.recordsTable}${query.sql}`,
@@ -572,6 +587,7 @@ class PostgresStoreFacet implements PostgresStore {
   }
 
   async getVersioned<T>(target: StoreTarget): Promise<VersionedStoreValue<T> | null> {
+    assertTargetIdentifiers(target);
     const result = target.kind === "key"
       ? await this.database.query<{ value: T; version: string | null }>(
           `SELECT value, version FROM ${this.kvTable} WHERE key = $1`,

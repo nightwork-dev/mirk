@@ -11,6 +11,7 @@ import {
 import { basename, dirname, join, relative, resolve } from "node:path";
 
 import { compareCodePoints } from "@mirk/store";
+import { isUnstorableIdentifier } from "@mirk/store/sql";
 import type { StoreFilter, StoreMeta, SyncStore } from "@mirk/store/kv";
 import { caseFold } from "unicode-case-folding";
 import { Document, isMap, parseDocument } from "yaml";
@@ -445,7 +446,7 @@ function joinWithin(root: string, relative: string): string {
 }
 
 function assertRecordId(id: string): void {
-  if (typeof id !== "string" || id.length === 0 || id.includes("\0")) throw new MarkdownStoreError("invalid-record-id", "Markdown record id must be a non-empty string.");
+  if (typeof id !== "string" || id.length === 0 || isUnstorableIdentifier(id)) throw new MarkdownStoreError("invalid-record-id", "Markdown record id must be a non-empty string without U+0000 or a lone surrogate.");
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
