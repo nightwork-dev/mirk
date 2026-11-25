@@ -21,6 +21,9 @@ export interface TableNames {
   sequence: string;
   receipts: string;
   identity: string;
+  log: string;
+  logStreams: string;
+  logGeneration: string;
   vecMeta: string;
   vectors: string;
   collectionPrefix: string;
@@ -39,6 +42,9 @@ export function tableNames(prefix: string): TableNames {
     sequence: `${prefix}_mirk_atomic_sequence`,
     receipts: `${prefix}_mirk_atomic_receipts`,
     identity: `${prefix}_mirk_atomic_identity`,
+    log: `${prefix}_mirk_log`,
+    logStreams: `${prefix}_mirk_log_streams`,
+    logGeneration: `${prefix}_mirk_log_generation`,
     vecMeta: `${prefix}_vec_meta`,
     vectors: `${prefix}vectors`,
     collectionPrefix: `${prefix}${COLLECTION_TABLE_PREFIX}`,

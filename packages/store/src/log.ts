@@ -7,5 +7,8 @@ export type { LogStore, AsyncLogStore, LogEntry, LogCursor, LogListOptions } fro
 export { InMemoryLogStore } from "./log/memory.js";
 export { toAsyncLog } from "./log/to-async-log.js";
 export { LogInputError } from "./log/validate.js";
+// Argument checks and record encoding shared by every log adapter, so each
+// refuses the same input with the same error.
+export { assertGeneration, assertSequence, assertStream, encodeRecord, listBounds } from "./log/validate.js";
 export type { LogInputErrorCode } from "./log/validate.js";
 export type { JsonValue, JsonCompatible } from "./atomic.js";

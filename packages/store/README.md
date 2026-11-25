@@ -326,7 +326,8 @@ returns the current end of the stream, or `null` when the stream does not exist,
 `lastSequence(stream)` returns its number (0 for an absent stream). `get(stream, sequence)` reads
 one entry.
 
-The in-memory log, both SQLite adapters and the Python port make the same guarantees:
+The in-memory log, both SQLite adapters, the libSQL adapter and the Python port make the same
+guarantees:
 
 - **No gaps.** Each stream starts at 1. A failed append uses no number, and a record commits
   together with its number.
@@ -363,7 +364,8 @@ whole transaction. Outside a transaction, each append and deletion uses its own 
 transaction, and async transactions always begin immediate. `InMemoryLogStore.transaction(work)`
 gives the same rollback in memory.
 
-`@mirk/store-postgres`, `@mirk/store-libsql` and `@mirk/store-indexeddb` do not implement the log.
+`@mirk/store-libsql` implements the log as `adapter.log` (see its README). `@mirk/store-postgres` and
+`@mirk/store-indexeddb` do not implement it.
 
 ## Graph helpers
 

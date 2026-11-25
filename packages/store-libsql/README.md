@@ -92,11 +92,13 @@ ESM-only (there is no CommonJS build).
 | Collections | yes | `adapter.kv` (`AsyncStore`), plus `listWhereIn` (`AsyncStoreInQuery`) and `ensureIndex` (`AsyncStoreIndexes`) |
 | Vectors | yes | `adapter.vector` (`AsyncVectorStore`), declared named spaces |
 | Atomic writes | yes | `adapter.kv` (`AsyncAtomicMutationStore`): `getVersioned`, `mutateAtomically` |
+| Append-only log | yes | `adapter.log` (`AsyncLogStore`) |
 | Transactions | yes | the adapter implements `AsyncStoreTransactions`: `transaction()` and `afterCommit()` |
 | Full-text search | no | use `@mirk/store/sqlite` or another `AsyncSearchStore` backend |
 
-One libSQL client serves both facets over one connection. They are separate objects, not one class,
-because the key-value and vector ports declare `get`, `remove`, and `count` with different shapes.
+One libSQL client serves every facet over one connection. They are separate objects, not one class,
+because the key-value, vector and log ports declare `get`, `remove`, `count` and `append` with
+different shapes.
 
 ### Where it differs from the reference
 
@@ -171,7 +173,7 @@ const adapter = await LibsqlAdapter.open({ url: "file:./data.db", client });
 | `now` | `() => number?` | the clock, in milliseconds since the epoch, that stamps and expires idempotency receipts; the database's clock by default |
 
 The adapter exposes `readonly kv: AsyncStore & AsyncAtomicMutationStore & AsyncReceiptPruning`,
-`readonly vector: AsyncVectorStore`, `transaction(work)`, `afterCommit(notify)`, and
+`readonly vector: AsyncVectorStore`, `readonly log: AsyncLogStore`, `transaction(work)`, `afterCommit(notify)`, and
 `close(): void`. Call `vector.ensureSpace(name, { dimensions })` before vector writes.
 
 Without a `tablePrefix`, a local file uses the same tables as `@mirk/store/sqlite`, including its
@@ -256,6 +258,38 @@ then fails with `transaction-expired`, and its writes are rolled back.
 
 A store call that outlives its transaction's `work` fails with `TransactionScopeError`
 (`transaction-ended`), even while the commit is still in flight.
+
+### Append-only log
+
+`adapter.log` is the [`AsyncLogStore`](../store/README.md#append-only-log) of `@mirk/store/log`:
+per-stream sequences that start at 1 and have no gaps among committed appends, generation and
+sequence cursors, and whole-stream deletion. It passes the same shared scenarios as the in-memory
+and SQLite logs.
+
+```ts
+const seq = await adapter.log.append("jobs/42", { event: "queued" }); // 1
+const { generation } = (await adapter.log.lastCursor("jobs/42"))!;
+await adapter.log.list("jobs/42", { after: { generation, sequence: seq }, limit: 100 });
+```
+
+**How the sequence has no gaps.** An append runs in one write transaction, which holds the
+database's single write lock (see [Transactions](#transactions)). It reads the stream's highest
+sequence and inserts the next one under that lock, so two appends never read the same number. An
+append whose transaction rolls back leaves no row, and its number goes to the next append. Inside
+`adapter.transaction(work)` an append joins the caller's transaction: it commits or rolls back
+with the caller's `kv` writes.
+
+**What it costs.** The same as any write: one writer per database at a time, and a remote append
+is several round trips (begin, a stream lookup, the insert, commit). Appends to different streams
+take turns too. Reads (`get`, `list`, `lastCursor`, `lastSequence`) take no lock and see committed
+data in one statement, so a `list` never mixes two incarnations of a stream.
+
+**An append that fails with `commit-indeterminate` may or may not have been applied.** Read the
+stream's last cursor before you append again.
+
+The log uses the `_mirk_log`, `_mirk_log_streams` and `_mirk_log_generation` tables of
+`@mirk/store/sqlite` (with your `tablePrefix`), so a local file written by one adapter is read and
+continued by the other.
 
 ### Named vector spaces and search
 

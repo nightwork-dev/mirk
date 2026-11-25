@@ -7,6 +7,8 @@ import { compareExpect } from "../../../store/src/conformance/compare.js";
 import { executeStep, scenarioStoreSetup, targetKindFor } from "../../../store/src/conformance/runner.js";
 import { namespaceAsyncStore } from "../../../store/src/namespace.js";
 import type { Scenario } from "../../../store/src/conformance/format.js";
+import { asyncLogApi } from "../../../store/src/conformance/async-log-target.js";
+import { recordHistoryApi } from "../../../store/src/conformance/record-history-target.js";
 import {
   dropTables,
   fileTarget,
@@ -21,6 +23,7 @@ import {
 } from "./targets.js";
 
 const corpusRoot = fileURLToPath(new URL("../../../../conformance/store/", import.meta.url));
+const logCorpusRoot = fileURLToPath(new URL("../../../../conformance/log/", import.meta.url));
 
 function scenarioPaths(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true })
@@ -32,9 +35,14 @@ function scenarioPaths(directory: string): string[] {
     .sort();
 }
 
-const scenarios = scenarioPaths(corpusRoot).map(
-  (path) => ({ file: relative(corpusRoot, path), ...JSON.parse(readFileSync(path, "utf8")) }) as Scenario & { file: string },
-);
+function loadScenarios(root: string): (Scenario & { file: string })[] {
+  return scenarioPaths(root).map(
+    (path) => ({ file: relative(root, path), ...JSON.parse(readFileSync(path, "utf8")) }) as Scenario & { file: string },
+  );
+}
+
+const scenarios = loadScenarios(corpusRoot);
+const logScenarios = loadScenarios(logCorpusRoot);
 
 const METHODS = [
   "get", "set", "has", "delete", "keys",
@@ -83,7 +91,36 @@ function replay(target: Target): void {
   }
 }
 
+function replayLog(target: Target): void {
+  it("reads the whole log corpus", () => {
+    expect(logScenarios.length).toBeGreaterThan(10);
+  });
+
+  for (const scenario of logScenarios) {
+    it(scenario.id, async () => {
+      expect(targetKindFor(scenario.ports)).toBe("log");
+      const database = await target.fresh();
+      try {
+        const adapter = await database.open({ versionIdentity: "conformance" });
+        const api = { ...asyncLogApi(adapter.log, adapter), ...recordHistoryApi(adapter.kv, adapter.log, adapter) };
+        for (const [index, step] of scenario.steps.entries()) {
+          const outcome = await executeStep({ kind: "log", api }, step);
+          if (step.expect === undefined) {
+            expect(outcome.ok, `${scenario.id} step ${index} (${step.op}) threw ${outcome.ok ? "" : outcome.message}`).toBe(true);
+            continue;
+          }
+          const diff = compareExpect(step.expect, outcome);
+          expect(diff, `${scenario.id} step ${index} (${step.op}): ${diff}`).toBeNull();
+        }
+      } finally {
+        await database.dispose();
+      }
+    });
+  }
+}
+
 describe("libSQL file: replays the store conformance corpus", { timeout: 30_000 }, () => replay(fileTarget()));
+describe("libSQL file: replays the log conformance corpus", { timeout: 30_000 }, () => replayLog(fileTarget()));
 
 describe.runIf(sqldBinary)("libSQL sqld replays the store conformance corpus", { timeout: 60_000 }, () => {
   let server: Sqld;
@@ -94,6 +131,7 @@ describe.runIf(sqldBinary)("libSQL sqld replays the store conformance corpus", {
     await server?.stop();
   });
   replay(sqldTarget(() => server));
+  replayLog(sqldTarget(() => server));
 });
 
 describe.runIf(tursoConnection)("libSQL Turso replays the store conformance corpus", { timeout: 120_000 }, () => {
@@ -101,4 +139,5 @@ describe.runIf(tursoConnection)("libSQL Turso replays the store conformance corp
     await dropTables(tursoConnection!, runPrefix);
   });
   replay(tursoTarget());
+  replayLog(tursoTarget());
 });
