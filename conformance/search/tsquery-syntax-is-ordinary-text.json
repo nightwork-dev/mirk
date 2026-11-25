@@ -1,0 +1,137 @@
+{
+  "id": "search/tsquery-syntax-is-ordinary-text",
+  "title": "tsquery, SQL and shell syntax in a query is only words",
+  "ports": [
+    "search"
+  ],
+  "capabilities": [],
+  "steps": [
+    {
+      "op": "index",
+      "args": [
+        "docs",
+        {
+          "id": "a",
+          "text": "alpha beta select from drop table"
+        }
+      ]
+    },
+    {
+      "op": "index",
+      "args": [
+        "docs",
+        {
+          "id": "b",
+          "text": "gamma delta"
+        }
+      ]
+    },
+    {
+      "op": "search",
+      "args": [
+        "docs",
+        "alpha:*"
+      ],
+      "expect": {
+        "ids": [
+          "a"
+        ]
+      }
+    },
+    {
+      "op": "search",
+      "args": [
+        "docs",
+        "alpha & !zzz"
+      ],
+      "expect": {
+        "ids": [
+          "a"
+        ]
+      }
+    },
+    {
+      "op": "search",
+      "args": [
+        "docs",
+        "alpha | gamma"
+      ],
+      "expect": {
+        "ids": [
+          "b",
+          "a"
+        ]
+      }
+    },
+    {
+      "op": "search",
+      "args": [
+        "docs",
+        "alpha <-> beta"
+      ],
+      "expect": {
+        "ids": [
+          "a"
+        ]
+      }
+    },
+    {
+      "op": "search",
+      "args": [
+        "docs",
+        "'alpha' & !'beta'"
+      ],
+      "expect": {
+        "ids": [
+          "a"
+        ]
+      }
+    },
+    {
+      "op": "search",
+      "args": [
+        "docs",
+        "((alpha"
+      ],
+      "expect": {
+        "ids": [
+          "a"
+        ]
+      }
+    },
+    {
+      "op": "search",
+      "args": [
+        "docs",
+        "'; DROP TABLE docs; --"
+      ],
+      "expect": {
+        "ids": [
+          "a"
+        ]
+      }
+    },
+    {
+      "op": "search",
+      "args": [
+        "docs",
+        "\\ ' \" : * ! & | < > ( )"
+      ],
+      "expect": {
+        "value": []
+      }
+    },
+    {
+      "op": "search",
+      "args": [
+        "docs",
+        "gamma"
+      ],
+      "expect": {
+        "ids": [
+          "b"
+        ]
+      }
+    }
+  ]
+}

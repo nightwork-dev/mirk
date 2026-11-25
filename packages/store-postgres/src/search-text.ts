@@ -8,8 +8,11 @@ import { tokenize } from "@mirk/store/search";
 
 /** tsvector rejects a lexeme over 2046 bytes; 500 code points is at most 2000. */
 const MAX_LEXEME_CODE_POINTS = 500;
-/** More query terms than this are ignored; the query is a list of words. */
+/** The query is a list of words: at most this many terms count, and at most
+ *  MAX_QUERY_BYTES of term text, so the tsquery stays under PostgreSQL's size
+ *  limit (about 1 MB) for any query text. Later terms are ignored. */
 export const MAX_QUERY_TERMS = 1024;
+export const MAX_QUERY_BYTES = 400_000;
 
 function clampLexeme(token: string): string {
   const points = Array.from(token);
@@ -22,7 +25,16 @@ export function lexemes(text: string): string[] {
 
 /** The query's terms, in order and with repeats: each occurrence scores. */
 export function queryTerms(query: string): string[] {
-  return lexemes(query).slice(0, MAX_QUERY_TERMS);
+  const terms: string[] = [];
+  let bytes = 0;
+  for (const token of tokenize(query)) {
+    if (terms.length === MAX_QUERY_TERMS) break;
+    const term = clampLexeme(token);
+    bytes += Buffer.byteLength(term);
+    if (bytes > MAX_QUERY_BYTES) break;
+    terms.push(term);
+  }
+  return terms;
 }
 
 /** Per-term counts for the ranker: `{"term": [count in field 0, count in field 1, ...]}`. */

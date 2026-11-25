@@ -257,7 +257,14 @@ export class SqliteSearchFacet implements SearchStore {
         for (const doc of items) this.index(collection, doc);
       },
     );
-    tx(docs);
+    try {
+      tx(docs);
+    } catch (error) {
+      // The rollback also undid any table the batch created; forget the cache.
+      this.ensured.clear();
+      this.resolvedTables.clear();
+      throw error;
+    }
   }
 
   remove(collection: string, id: string): boolean {

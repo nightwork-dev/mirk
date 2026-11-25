@@ -9,7 +9,7 @@ import {
   type SearchResult,
 } from "@mirk/store/search";
 
-import { facetHostOf, PostgresRangeError, type PostgresAdapter, type PostgresFacetHost } from "./postgres-adapter.js";
+import { facetHostOf, PostgresRangeError, PostgresValueError, type PostgresAdapter, type PostgresFacetHost } from "./postgres-adapter.js";
 import { documentVectorText, frequencyJson, lexemes, queryTerms } from "./search-text.js";
 
 // ─── PostgreSQL full-text search facet ──────────────────────────────────────
@@ -23,6 +23,22 @@ const BATCH_SIZE = 500;
 const K1 = 1.2;
 const B = 0.75;
 const IDF_FLOOR = 1e-6;
+
+/** The layout version this code writes and reads. A database marked with a
+ *  higher number was written by a newer release and is refused. */
+const FORMAT_VERSION = 1;
+
+export type PostgresSearchErrorCode = "unsupported-format" | "index-missing";
+
+/** Thrown when the facet's tables cannot be used as they are. */
+export class PostgresSearchError extends Error {
+  declare readonly name: "PostgresSearchError";
+  constructor(readonly code: PostgresSearchErrorCode, message: string) {
+    super(message);
+    Object.setPrototypeOf(this, new.target.prototype);
+  }
+}
+Object.defineProperty(PostgresSearchError.prototype, "name", { value: "PostgresSearchError", writable: true, configurable: true, enumerable: false });
 
 interface PreparedDoc {
   id: string;
@@ -47,6 +63,16 @@ export class PostgresSearch implements AsyncSearchStore {
   static async open(adapter: PostgresAdapter): Promise<PostgresSearch> {
     const search = new PostgresSearch(facetHostOf(adapter));
     await search.host.write(async () => {
+      const marker = `"${search.host.schema.replaceAll('"', '""')}".search_format`;
+      await search.host.query(`CREATE TABLE IF NOT EXISTS ${marker} (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL)`);
+      await search.host.query(`INSERT INTO ${marker} (id, version) VALUES (1, ${FORMAT_VERSION}) ON CONFLICT (id) DO NOTHING`);
+      const found = await search.host.query<{ version: number }>(`SELECT version FROM ${marker} WHERE id = 1`);
+      if (found.rows[0]!.version > FORMAT_VERSION) {
+        throw new PostgresSearchError(
+          "unsupported-format",
+          `The search tables are format ${found.rows[0]!.version}; this release reads format ${FORMAT_VERSION}. Upgrade @mirk/store-postgres.`,
+        );
+      }
       await search.host.query(`
         CREATE TABLE IF NOT EXISTS ${search.collections} (
           collection TEXT PRIMARY KEY,
@@ -64,7 +90,17 @@ export class PostgresSearch implements AsyncSearchStore {
           vector TSVECTOR NOT NULL,
           PRIMARY KEY (collection, id)
         )`);
-      await search.host.query(`CREATE INDEX IF NOT EXISTS search_docs_vector ON ${search.docs} USING GIN (vector)`);
+      await search.host.query(`CREATE INDEX IF NOT EXISTS search_docs_vector_gin ON ${search.docs} USING GIN (vector)`);
+      // IF NOT EXISTS skips silently when another relation holds the name.
+      const present = await search.host.query(
+        `SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_am am ON am.oid = c.relam
+         WHERE i.indrelid = $1::regclass AND am.amname = 'gin' AND i.indnatts = 1 AND i.indkey[0] = (
+           SELECT attnum FROM pg_attribute WHERE attrelid = $1::regclass AND attname = 'vector')`,
+        [search.docs],
+      );
+      if (present.rows.length === 0) {
+        throw new PostgresSearchError("index-missing", `${search.docs} has no GIN index on "vector"; a relation named search_docs_vector_gin may be in the way.`);
+      }
     });
     return search;
   }
@@ -88,7 +124,7 @@ export class PostgresSearch implements AsyncSearchStore {
       const tokenLists = names.map((name) => lexemes(normalized[index]!.values[name] ?? ""));
       byId.set(doc.id, {
         id: doc.id,
-        meta: doc.meta === undefined ? null : JSON.stringify(doc.meta),
+        meta: encodeMeta(doc.meta),
         length: tokenLists.reduce((sum, tokens) => sum + tokens.length, 0),
         frequencies: frequencyJson(tokenLists),
         vector: documentVectorText(tokenLists),
@@ -223,11 +259,21 @@ export class PostgresSearch implements AsyncSearchStore {
   }
 }
 
+function encodeMeta(meta: unknown): string | null {
+  if (meta === undefined) return null;
+  try {
+    return JSON.stringify(meta) ?? null;
+  } catch {
+    throw new PostgresValueError("not-json-serializable", "Search meta must be JSON-serializable.");
+  }
+}
+
+/** The reference slices results with the limit: a fraction is truncated and a
+ *  number past what a bigint holds returns every match. A negative limit throws. */
 function resolveLimit(limit: number | undefined): number {
   if (limit === undefined) return 10;
-  if (limit === Infinity) return Infinity;
-  if (!Number.isFinite(limit) || limit < 0) {
+  if (Number.isNaN(limit) || limit < 0) {
     throw new PostgresRangeError("invalid-integer", "limit must be a non-negative number.");
   }
-  return Math.trunc(limit);
+  return limit >= Number.MAX_SAFE_INTEGER ? Infinity : Math.trunc(limit);
 }

@@ -134,8 +134,8 @@ for `@mirk/store/search`:
 - **Filter.** `filter.where` keeps documents whose `meta` equals every listed value at the top level.
   A document with no meta never matches a non-empty filter. The filter applies before `limit`.
   `sortBy`, `sortDir` and `offset` are ignored.
-- **Limit** defaults to 10. `Infinity` returns every match. Negative and non-finite numbers throw
-  `PostgresRangeError`; a fraction is truncated.
+- **Limit** defaults to 10. A fraction is truncated, and `Infinity` or any number from 2^53 up returns
+  every match, as in the reference. A negative number or `NaN` throws `PostgresRangeError`.
 - **Fields.** The first document indexed into a collection fixes its field names; a document with
   different names throws `SearchInputError`. A weight that names an unknown field, or is negative
   or not finite, throws; a bad weight value throws even for a collection that was never indexed.
@@ -146,6 +146,7 @@ for `@mirk/store/search`:
 ### Physical model
 
 ```sql
+mirk.search_format(id integer primary key check (id = 1), version integer)
 mirk.search_collections(collection text primary key, fields text[], doc_count bigint, total_length bigint)
 mirk.search_docs(collection text, id text, meta jsonb, doc_length integer,
                  frequencies jsonb,   -- {"term": [count in each field]}
@@ -153,11 +154,34 @@ mirk.search_docs(collection text, id text, meta jsonb, doc_length integer,
                  primary key (collection, id))
 ```
 
+`search_format.version` marks the layout (1 today). `PostgresSearch.open` writes it, and refuses a
+database marked with a higher number by throwing `PostgresSearchError` with code
+`unsupported-format`, before it touches any table. The GIN index is `search_docs_vector_gin`; `open`
+checks that a GIN index on `vector` exists afterward and throws code `index-missing` if another
+relation holds the name.
+
 Mirk tokenizes in JavaScript and sends finished lexemes, so PostgreSQL's own parser, its text
 search configuration and the database locale play no part. A search builds its `tsquery` from bound
 parameters with `quote_literal`; no query text is concatenated into SQL. `doc_count` and
 `total_length` change in the same statement as the document, so bm25 never reads stale statistics.
 The facet keeps the original text nowhere: only lexemes and counts are stored.
+
+### Cost
+
+A search reads every matching document and scores it, so its cost grows with the number of matches,
+not with `limit`. Measured on PostgreSQL 17 over loopback, documents of about 40 terms in two fields,
+one collection, best of five:
+
+| Documents | A term in 86% of them | A term in about 1% |
+| --------- | --------------------- | ------------------ |
+| 100,000   | 339 ms                | 8 ms               |
+| 1,000,000 | 4,263 ms              | 109 ms             |
+
+Document frequency is counted at search time with the GIN index, once per distinct query term. For the
+common term that count took 14 ms of the 339 ms at 100,000 documents and 70 ms of the 4,263 ms at
+1,000,000, so the facet does not store it: keeping it would add an upsert per distinct term of every
+written document. Scoring is what grows. Rank common-word queries with a rare term, or filter them,
+if that cost matters.
 
 ### Where search differs from the reference
 
@@ -169,12 +193,15 @@ The in-memory store is the reference for tokens; SQLite's FTS5 is the other impl
 - **Other tokenizer edge cases.** FTS5 treats a private-use character as a letter, so on SQLite
   `a\uE000b` is one token; here it is two.
 - **Long tokens.** A token is cut to 500 code points, in documents and in queries.
-- **At most 1024 query terms** count; later ones are ignored.
+- **A query counts at most 1024 terms and about 400 KB of term text**; later terms are ignored, so no
+  query can exceed PostgreSQL's 1 MB `tsquery` limit.
 - **Metadata is `jsonb`.** Key order inside `meta` is not kept, filter equality on nested objects
   ignores key order, `\u0000` and lone surrogates cannot be stored in `meta`, and ids and
   collection names cannot hold `\u0000`.
-- **A document's distinct terms must fit in about 1 MB** (PostgreSQL's `tsvector` limit; about
-  90,000 distinct ten-character terms). A larger document throws PostgreSQL's error and the whole
+  `meta` must be JSON-serializable: a `bigint` or a cycle throws `PostgresValueError`. The in-memory
+  reference stores such values; the SQLite adapter throws a `TypeError`.
+- **A document's distinct terms must fit in about 1 MB** (PostgreSQL's `tsvector` limit; measured:
+  100,000 distinct ten-character terms fit and 110,000 do not). A larger document throws PostgreSQL's error and the whole
   `indexMany` call rolls back. Repeated terms cost nothing extra.
 - **Negative limits throw** instead of dropping trailing results as SQLite's slice does.
 - **Scores** agree with the reference to eight decimal places, not bit for bit, because PostgreSQL

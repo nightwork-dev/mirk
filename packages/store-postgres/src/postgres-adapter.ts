@@ -145,12 +145,15 @@ export interface PostgresFacetHost {
   assertOpen(): void;
 }
 
+// One instance must serve every entry point: tsup shares this module between
+// the root and facet bundles in a chunk. Bundling them apart gives each its own
+// map, and every facet then fails to find an open adapter.
 const facetHosts = new WeakMap<PostgresAdapter, PostgresFacetHost>();
 
 /** The host of an open adapter, for facets under `@mirk/store-postgres/*`. */
 export function facetHostOf(adapter: PostgresAdapter): PostgresFacetHost {
   const host = facetHosts.get(adapter);
-  if (host === undefined) throw new TypeError("Expected an open PostgresAdapter.");
+  if (host === undefined) throw new TypeError("Not an adapter this copy of @mirk/store-postgres opened (or a second copy of the package is loaded).");
   return host;
 }
 

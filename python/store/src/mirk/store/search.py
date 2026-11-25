@@ -311,6 +311,16 @@ class InMemorySearchStore:
             coll.df[term] = coll.df.get(term, 0) + 1
 
     def indexMany(self, collection: str, docs: list[SearchDocument]) -> None:
+        # All or nothing, like the SQLite facet's transaction: check every
+        # document against the collection's fields (or the first document's)
+        # before indexing any.
+        normalized = [normalize_search_document(doc)[0] for doc in docs]
+        existing = self._collections.get(collection)
+        first = normalized[0] if normalized else None
+        expected = existing.fields if existing is not None else first
+        if expected is not None:
+            for names in normalized:
+                assert_same_search_fields(expected, names, collection)
         for doc in docs:
             self.index(collection, doc)
 

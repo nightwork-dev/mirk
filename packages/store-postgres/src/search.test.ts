@@ -3,8 +3,8 @@ import { Pool } from "pg";
 import { InMemorySearchStore, type SearchDocument } from "@mirk/store/search";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { PostgresAdapter } from "./postgres-adapter.js";
-import { PostgresSearch } from "./search.js";
+import { PostgresAdapter, PostgresRangeError, PostgresValueError } from "./postgres-adapter.js";
+import { PostgresSearch, PostgresSearchError } from "./search.js";
 
 const connectionString = process.env.MIRK_POSTGRES_TEST_URL;
 const describePostgres = connectionString ? describe : describe.skip;
@@ -229,5 +229,78 @@ describePostgres("PostgresSearch", () => {
     await expect(search.search("none", "x", { fieldWeights: { text: -1 } })).rejects.toThrow();
     await expect(search.search("none", "x", { limit: -1 })).rejects.toThrow();
     expect(await search.search("none", "x", { limit: 0 })).toEqual([]);
+  });
+
+  describe("review findings", () => {
+    it("answers a query of two megabytes instead of exceeding the tsquery limit", async () => {
+      const { search } = await open();
+      await search.index("docs", { id: "doc", text: "needle haystack" });
+      // Distinct CJK extension B letters, 500 per term: 1024 terms of 2000 bytes each.
+      const huge = "needle " + Array.from({ length: 1024 }, (_, i) => String.fromCodePoint(0x20000 + i).repeat(500)).join(" ");
+      expect(Buffer.byteLength(huge)).toBeGreaterThan(2_000_000);
+      expect((await search.search("docs", huge)).map((r) => r.id)).toEqual(["doc"]);
+    });
+
+    it("treats a huge, fractional or unbounded limit as the reference does", async () => {
+      const { search } = await open();
+      await search.indexMany("docs", ["a", "b", "c"].map((id) => ({ id, text: "same" })));
+      for (const limit of [1e21, 1e300, Number.MAX_SAFE_INTEGER, Infinity]) {
+        expect((await search.search("docs", "same", { limit })).map((r) => r.id)).toEqual(["a", "b", "c"]);
+      }
+      expect((await search.search("docs", "same", { limit: 2.9 })).map((r) => r.id)).toEqual(["a", "b"]);
+      await expect(search.search("docs", "same", { limit: -1 })).rejects.toBeInstanceOf(PostgresRangeError);
+      await expect(search.search("docs", "same", { limit: Number.NaN })).rejects.toBeInstanceOf(PostgresRangeError);
+    });
+
+    it("fails loudly when another relation holds the index name", async () => {
+      const schema = `mirk_search_${randomUUID().replaceAll("-", "")}`;
+      schemas.push(schema);
+      const adapter = await PostgresAdapter.open({ pool, schema });
+      await pool.query(`CREATE TABLE "${schema}".search_docs_vector_gin (x int)`);
+      await expect(PostgresSearch.open(adapter)).rejects.toMatchObject({ name: "PostgresSearchError", code: "index-missing" });
+    });
+
+    it("creates a GIN index on the documents table", async () => {
+      const { schema } = await open();
+      const { rows } = await pool.query(`SELECT indexdef FROM pg_indexes WHERE schemaname = $1 AND tablename = 'search_docs' AND indexdef LIKE '%USING gin%'`, [schema]);
+      expect(rows).toHaveLength(1);
+    });
+
+    it("refuses meta that JSON cannot carry with a typed error", async () => {
+      const { search } = await open();
+      await expect(search.index("docs", { id: "a", text: "x", meta: { n: 1n } })).rejects.toBeInstanceOf(PostgresValueError);
+      const cycle: Record<string, unknown> = {};
+      cycle.self = cycle;
+      await expect(search.index("docs", { id: "a", text: "x", meta: cycle })).rejects.toBeInstanceOf(PostgresValueError);
+      expect(await search.search("docs", "x")).toEqual([]);
+    });
+
+    it("marks the table layout and refuses a newer one", async () => {
+      const { adapter, schema } = await open();
+      const marker = await pool.query(`SELECT version FROM "${schema}".search_format`);
+      expect(marker.rows).toEqual([{ version: 1 }]);
+      await PostgresSearch.open(adapter); // a second open of the same layout is fine
+      await pool.query(`UPDATE "${schema}".search_format SET version = 2`);
+      const refused = PostgresSearch.open(adapter);
+      await expect(refused).rejects.toBeInstanceOf(PostgresSearchError);
+      await expect(refused).rejects.toMatchObject({ code: "unsupported-format" });
+    });
+
+    it("names what failed when handed something that is not an open adapter", async () => {
+      await expect(PostgresSearch.open({} as unknown as PostgresAdapter)).rejects.toThrow(/second copy of the package/);
+    });
+
+    it("a mixed-field batch indexes nothing and leaves the statistics alone", async () => {
+      const { search, schema } = await open();
+      await expect(
+        search.indexMany("c", [
+          { id: "a", fields: { title: "x", body: "y" } },
+          { id: "b", fields: { title: "x", other: "y" } },
+        ]),
+      ).rejects.toThrow(/initialized with fields/);
+      expect(await search.search("c", "x")).toEqual([]);
+      const { rows } = await pool.query(`SELECT count(*)::int AS n FROM "${schema}".search_collections`);
+      expect(rows[0].n).toBe(0);
+    });
   });
 });

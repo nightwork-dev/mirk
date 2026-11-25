@@ -130,6 +130,39 @@ export const scenarios = [
   }),
 
   defineScenario({
+    id: "search/index-many-is-all-or-nothing",
+    title: "a batch holding a document with different fields indexes none of it",
+    ports: ["search"],
+    steps: [
+      {
+        op: "indexMany",
+        args: [
+          "docs",
+          [
+            { id: "a", fields: { title: "shared", body: "one" } },
+            { id: "b", fields: { title: "shared", other: "two" } },
+          ],
+        ],
+        expect: { throws: true },
+      },
+      { op: "search", args: ["docs", "shared"], expect: { value: true } },
+      { op: "index", args: ["docs", { id: "c", fields: { title: "shared", body: "three" } }] },
+      {
+        op: "indexMany",
+        args: [
+          "docs",
+          [
+            { id: "d", fields: { title: "shared", body: "four" } },
+            { id: "e", text: "shared" },
+          ],
+        ],
+        expect: { throws: true },
+      },
+      { op: "search", args: ["docs", "shared"], expect: { ids: true } },
+    ],
+  }),
+
+  defineScenario({
     id: "search/document-with-both-text-and-fields",
     title: "a document carrying both text and fields is rejected",
     ports: ["search"],
@@ -239,6 +272,25 @@ export const scenarios = [
       { op: "index", args: ["docs", { id: "a", text: "shell scripting guide" }] },
       { op: "search", args: ["docs", 'shell "OR" scripting;'], expect: { ids: true } },
       { op: "search", args: ["docs", "shell AND missing"], expect: { ids: true } },
+    ],
+  }),
+
+  defineScenario({
+    id: "search/tsquery-syntax-is-ordinary-text",
+    title: "tsquery, SQL and shell syntax in a query is only words",
+    ports: ["search"],
+    steps: [
+      { op: "index", args: ["docs", { id: "a", text: "alpha beta select from drop table" }] },
+      { op: "index", args: ["docs", { id: "b", text: "gamma delta" }] },
+      { op: "search", args: ["docs", "alpha:*"], expect: { ids: true } },
+      { op: "search", args: ["docs", "alpha & !zzz"], expect: { ids: true } },
+      { op: "search", args: ["docs", "alpha | gamma"], expect: { ids: true } },
+      { op: "search", args: ["docs", "alpha <-> beta"], expect: { ids: true } },
+      { op: "search", args: ["docs", "'alpha' & !'beta'"], expect: { ids: true } },
+      { op: "search", args: ["docs", "((alpha"], expect: { ids: true } },
+      { op: "search", args: ["docs", "'; DROP TABLE docs; --"], expect: { ids: true } },
+      { op: "search", args: ["docs", "\\ ' \" : * ! & | < > ( )"], expect: { value: true } },
+      { op: "search", args: ["docs", "gamma"], expect: { ids: true } },
     ],
   }),
 
