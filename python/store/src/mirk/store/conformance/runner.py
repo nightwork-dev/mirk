@@ -58,6 +58,7 @@ from dataclasses import dataclass
 from importlib import import_module
 from typing import Any, cast
 
+from ..namespace import namespace_store
 from .compare import compare_expect
 from .loader import Scenario
 
@@ -163,12 +164,34 @@ def scenario_store_options(scenario: Scenario) -> tuple[dict[str, Any], Scenario
     )
 
 
-def scenario_namespace(scenario: Scenario) -> str | None:
-    """The namespace every step runs under, when the scenario's ``store`` sets one."""
+def scenario_namespaces(scenario: Scenario) -> tuple[str | None, str | None]:
+    """The namespace every step runs under and the second one bound as ``other:<op>``,
+    when the scenario's ``store`` sets them."""
     options = scenario.store
-    if options is None or "namespace" not in options:
-        return None
-    return str(options["namespace"])
+    if options is None:
+        return (None, None)
+    namespace = options.get("namespace")
+    other = options.get("otherNamespace")
+    return (
+        None if namespace is None else str(namespace),
+        None if other is None else str(other),
+    )
+
+
+class NamespacedTarget:
+    """A store target whose steps run through a namespaced view of ``store``. A step
+    named ``other:<op>`` runs through a second view, when there is one."""
+
+    def __init__(self, store: Any, namespace: str, other_namespace: str | None) -> None:
+        self._view = namespace_store(store, namespace)
+        self._other = None if other_namespace is None else namespace_store(store, other_namespace)
+
+    def __getattr__(self, name: str) -> Any:
+        if name.startswith("other:"):
+            if self._other is None:
+                raise AttributeError(name)
+            return getattr(self._other, name[len("other:") :])
+        return getattr(self._view, name)
 
 
 class ClockedStore:

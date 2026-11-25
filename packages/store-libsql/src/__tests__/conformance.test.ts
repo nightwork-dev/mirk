@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { compareExpect } from "../../../store/src/conformance/compare.js";
-import { executeStep, scenarioStoreSetup, targetKindFor } from "../../../store/src/conformance/runner.js";
+import { executeStep, namespacedStoreApi, scenarioStoreSetup, targetKindFor } from "../../../store/src/conformance/runner.js";
 import { namespaceAsyncStore } from "../../../store/src/namespace.js";
 import type { Scenario } from "../../../store/src/conformance/format.js";
 import { asyncLogApi } from "../../../store/src/conformance/async-log-target.js";
@@ -73,8 +73,11 @@ function replay(target: Target): void {
       try {
         const setup = scenarioStoreSetup(scenario);
         const adapter = await database.open({ versionIdentity: "conformance", ...setup.options });
-        const store = (setup.namespace === undefined ? adapter.kv : namespaceAsyncStore(adapter.kv, setup.namespace)) as unknown as Record<string, (...args: unknown[]) => unknown>;
-        const api = { ...Object.fromEntries(METHODS.filter((name) => typeof store[name] === "function").map((name) => [name, store[name]!.bind(store)])), ...setup.api };
+        const view = (namespace: string | undefined) => {
+          const store = (namespace === undefined ? adapter.kv : namespaceAsyncStore(adapter.kv, namespace)) as unknown as Record<string, (...args: unknown[]) => unknown>;
+          return Object.fromEntries(METHODS.filter((name) => typeof store[name] === "function").map((name) => [name, store[name]!.bind(store)]));
+        };
+        const api = { ...namespacedStoreApi(setup, view), ...setup.api };
         for (const [index, step] of scenario.steps.entries()) {
           const outcome = await executeStep({ kind: "store", api }, step);
           if (step.expect === undefined) {

@@ -96,8 +96,8 @@ function structuralProblem(value: unknown): string | null {
       return '"store" must be an object';
     }
     const keys = Object.keys(store);
-    if (keys.length === 0 || keys.some((key) => key !== "receiptRetentionMs" && key !== "namespace")) {
-      return '"store" must hold only "receiptRetentionMs" and "namespace", at least one';
+    if (keys.length === 0 || keys.some((key) => !["receiptRetentionMs", "namespace", "otherNamespace"].includes(key))) {
+      return '"store" must hold only "receiptRetentionMs", "namespace" and "otherNamespace", at least one';
     }
     if (
       "receiptRetentionMs" in store &&
@@ -107,6 +107,9 @@ function structuralProblem(value: unknown): string | null {
     }
     if ("namespace" in store && (typeof store.namespace !== "string" || store.namespace.length === 0)) {
       return '"store.namespace" must be a non-empty string';
+    }
+    if ("otherNamespace" in store && (typeof store.otherNamespace !== "string" || store.otherNamespace.length === 0 || !("namespace" in store))) {
+      return '"store.otherNamespace" must be a non-empty string and needs "store.namespace"';
     }
   }
   const steps = record.steps;

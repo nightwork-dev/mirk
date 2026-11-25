@@ -164,7 +164,9 @@ Rules:
   then run every step through a namespaced view of the backend store (`namespaceStore` in
   TypeScript, `namespace_store` in Python), so the scenario checks what the binding forwards. A
   scenario that sets it avoids the atomic port, because namespaced version tokens carry the
-  namespace. `store` may hold `receiptRetentionMs`, `namespace`, or both.
+  namespace. `store.otherNamespace` (with `namespace`) adds a second view over the same backend, whose
+  ops are named `other:<op>`, so a scenario can assert that one namespace cannot see or index
+  another's data. `store` may hold `receiptRetentionMs`, `namespace` and `otherNamespace`.
 - Backends are not selectable per scenario. A behavior that differs between
   memory and SQLite is a bug in one of them, not a corpus option.
 

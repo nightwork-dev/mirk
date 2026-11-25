@@ -1126,10 +1126,10 @@ export const scenarios = [
 
   defineScenario({
     id: "store/namespaced-store-forwards-index-and-in-queries",
-    title: "a namespaced store offers ensureIndex and listWhereIn over its own collections and answers as the store underneath does",
+    title: "a namespaced store offers ensureIndex and listWhereIn over its own collections, and a second namespace cannot see or index them",
     ports: ["kv", "collection"],
     capabilities: ["listWhereIn"],
-    store: { namespace: "app" },
+    store: { namespace: "app", otherNamespace: "other" },
     steps: [
       { op: "ensureIndex", args: ["items", "n"], expect: { value: true } },
       { op: "ensureIndex", args: ["items", ["n", "tag"]], expect: { value: true } },
@@ -1142,6 +1142,17 @@ export const scenarios = [
       { op: "listWhereIn", args: ["items", "n", []], expect: { value: true } },
       { op: "list", args: ["items", { where: { n: { gte: 2 } }, sortBy: "n" }], expect: { ids: true } },
       { op: "count", args: ["items"], expect: { value: true } },
+      { op: "set", args: ["key", "app value"] },
+      { op: "other:ensureIndex", args: ["items", "n"], expect: { value: true } },
+      { op: "other:listWhereIn", args: ["items", "n", [1, 2, 3]], expect: { ids: true } },
+      { op: "other:list", args: ["items"], expect: { ids: true } },
+      { op: "other:count", args: ["items"], expect: { value: true } },
+      { op: "other:has", args: ["key"], expect: { value: true } },
+      { op: "other:put", args: ["items", { id: "x", n: 1, tag: "x" }] },
+      { op: "other:listWhereIn", args: ["items", "n", [1, 2, 3]], expect: { ids: true } },
+      { op: "listWhereIn", args: ["items", "n", [1, 2, 3]], expect: { ids: true } },
+      { op: "count", args: ["items"], expect: { value: true } },
+      { op: "other:keys", args: [], expect: { value: true } },
     ],
   }),
 ];

@@ -6,7 +6,7 @@ import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { compareExpect } from "../../store/src/conformance/compare.js";
-import { executeStep, scenarioStoreSetup, targetKindFor } from "../../store/src/conformance/runner.js";
+import { executeStep, namespacedStoreApi, scenarioStoreSetup, targetKindFor } from "../../store/src/conformance/runner.js";
 import { asyncLogApi } from "../../store/src/conformance/async-log-target.js";
 import { recordHistoryApi } from "../../store/src/conformance/record-history-target.js";
 import { namespaceAsyncStore } from "../../store/src/namespace.js";
@@ -89,8 +89,11 @@ describePostgres("PostgreSQL replays the store conformance corpus", () => {
       const setup = scenarioStoreSetup(scenario);
       const options: PostgresAdapterTestOptions = { pool, schema, versionIdentity: "conformance", ...setup.options };
       const adapter = await PostgresAdapter.open(options);
-      const store = (setup.namespace === undefined ? adapter.kv : namespaceAsyncStore(adapter.kv, setup.namespace)) as unknown as Record<string, (...args: unknown[]) => unknown>;
-      const api = { ...Object.fromEntries(METHODS.filter((name) => typeof store[name] === "function").map((name) => [name, store[name]!.bind(store)])), ...setup.api };
+      const view = (namespace: string | undefined) => {
+          const store = (namespace === undefined ? adapter.kv : namespaceAsyncStore(adapter.kv, namespace)) as unknown as Record<string, (...args: unknown[]) => unknown>;
+          return Object.fromEntries(METHODS.filter((name) => typeof store[name] === "function").map((name) => [name, store[name]!.bind(store)]));
+        };
+        const api = { ...namespacedStoreApi(setup, view), ...setup.api };
       try {
         for (const [index, step] of scenario.steps.entries()) {
           const outcome = await executeStep({ kind: "store", api }, step);
