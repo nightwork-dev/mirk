@@ -21,7 +21,7 @@ still open.
 | MR-10  | Durable artifact substrate                                | `@mirk/artifact`                     | shipped       |
 | MR-11  | Markdown and YAML-headmatter store                        | `@mirk/store-markdown`               | shipped       |
 | MR-12  | PostgreSQL async store adapter                            | `@mirk/store-postgres`               | shipped       |
-| MR-13  | PostgreSQL native full-text facet                         | `@mirk/store-postgres/search`        | unreleased    |
+| MR-13  | PostgreSQL native full-text facet                         | `@mirk/store-postgres/search`        | shipped    |
 | MR-14  | PostgreSQL pgvector facet                                 | `@mirk/store-postgres/vector`        | proposed      |
 | MR-15  | Shared logical namespaces and bounded SQLite writer waits | `@mirk/store`                        | shipped       |
 | MR-16  | Backend-neutral atomic mutation capabilities              | `@mirk/store/atomic`                 | shipped       |
@@ -39,17 +39,17 @@ still open.
 | MR-27  | Built-in Node SQLite adapter and better-sqlite3 13 support | `@mirk/store/node-sqlite`, `@mirk/statements` | shipped       |
 | MR-28  | Async transaction contract; PostgreSQL atomic writes and transactions | `@mirk/store`, `@mirk/store-postgres` | shipped       |
 | MR-29  | Private Vercel Blob artifact object adapter              | `@mirk/artifact-vercel-blob`         | shipped       |
-| MR-30 | Named vector spaces per document | `@mirk/store/vector` and vector adapters | unreleased |
-| MR-31 | Exact native SQLite vector search | `@mirk/store/sqlite-vec`, optional native companions | unreleased |
-| MR-32 | Shared SQLite format 4, migration policy, and backups | `@mirk/store`, `mirk-store` | unreleased |
-| MR-33 | Whole-stream log deletion and generation cursors | `@mirk/store/log`, `mirk.store.log` | unreleased |
-| MR-34 | Immediate fenced lease acquisition | `@mirk/store/coordination/core`, Python coordination | unreleased |
-| MR-35 | Transactional memory leases, KV, and log | `@mirk/store/transaction`, memory coordinator | unreleased |
-| MR-36 | Injected coordinator clock and scheduling | TypeScript and Python coordination | unreleased |
-| MR-37 | Keyed durable queue items, indexed lookup, and claim renewal | `@mirk/queue`, `mirk-queue` | unreleased |
-| MR-38 | Append-only log on libSQL | `@mirk/store-libsql` (`adapter.log`) | unreleased |
-| MR-39 | Append-only log on PostgreSQL, gapless under concurrent writers | `@mirk/store-postgres` (`adapter.log`) | unreleased |
-| MR-40 | Refuse unstorable identifiers (U+0000, lone surrogate) and lone-surrogate filter strings on every store | `@mirk/store`, every store adapter, `mirk-store` | unreleased |
+| MR-30 | Named vector spaces per document | `@mirk/store/vector` and vector adapters | shipped |
+| MR-31 | Exact native SQLite vector search | `@mirk/store/sqlite-vec`, optional native companions | shipped |
+| MR-32 | Shared SQLite format 4, migration policy, and backups | `@mirk/store`, `mirk-store` | shipped |
+| MR-33 | Whole-stream log deletion and generation cursors | `@mirk/store/log`, `mirk.store.log` | shipped |
+| MR-34 | Immediate fenced lease acquisition | `@mirk/store/coordination/core`, Python coordination | shipped |
+| MR-35 | Transactional memory leases, KV, and log | `@mirk/store/transaction`, memory coordinator | shipped |
+| MR-36 | Injected coordinator clock and scheduling | TypeScript and Python coordination | shipped |
+| MR-37 | Keyed durable queue items, indexed lookup, and claim renewal | `@mirk/queue`, `mirk-queue` | shipped |
+| MR-38 | Append-only log on libSQL | `@mirk/store-libsql` (`adapter.log`) | shipped |
+| MR-39 | Append-only log on PostgreSQL, gapless under concurrent writers | `@mirk/store-postgres` (`adapter.log`) | shipped |
+| MR-40 | Refuse unstorable identifiers (U+0000, lone surrogate) and lone-surrogate filter strings on every store | `@mirk/store`, every store adapter, `mirk-store` | shipped |
 
 "Shipped" means implemented and tested on the default branch. "Unreleased" means that
 the source and tests contain the feature without a release entry for it yet. Published
