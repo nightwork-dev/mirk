@@ -27,12 +27,16 @@
     "prepack": "python3 ../../native/sqlite-vec/prepare.py dist/native && tsup src/index.ts --format esm --dts",
     "build": "python3 ../../native/sqlite-vec/prepare.py dist/native && node install.js && tsup src/index.ts --format esm --dts",
     "install": "node install.js",
-    "typecheck": "tsc --noEmit --module nodenext --target es2022 src/index.ts && tsc --allowJs --checkJs --noEmit --module nodenext --target es2022 install.js"
+    "typecheck": "tsc --noEmit --module nodenext --target es2022 src/index.ts && tsc --allowJs --checkJs --noEmit --module nodenext --target es2022 install.js",
+    "test": "pnpm build && vitest run"
   },
   "devDependencies": {
+    "@types/better-sqlite3": "^7.6.0",
     "@types/node": "^24.0.0",
+    "better-sqlite3": "^13.0.3",
     "typescript": "^5.7.0",
-    "tsup": "^9.0.0"
+    "tsup": "^9.0.0",
+    "vitest": "^4.1.12"
   },
   "publishConfig": {
     "registry": "https://registry.npmjs.org",
