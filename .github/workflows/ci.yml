@@ -67,6 +67,20 @@ jobs:
       - name: Test release verification
         run: pnpm test:release-checks
 
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: 0.13.5
+          enable-cache: true
+
+      # Before the adapter tests: the queue suite starts Python workers with uv.
+      # Explicit, so the run fails on a broken lock rather than in the middle of
+      # a test step. The Python compat tests shell out to node against the built
+      # `@mirk/store` dist, which the install and build steps above already
+      # produced in this job.
+      - name: Install Python workspace
+        working-directory: python
+        run: uv sync --all-packages --locked --group dev --extra vec
+
       - name: Test supported adapters
         run: |
           if [ "${{ matrix.node }}" = "22.23.4" ]; then
@@ -84,19 +98,6 @@ jobs:
       - name: Conformance corpus is current
         if: matrix.node != '22.23.4'
         run: pnpm conformance:current
-
-      - uses: astral-sh/setup-uv@v6
-        with:
-          version: 0.13.5
-          enable-cache: true
-
-      # Explicit, so the run fails on a broken lock rather than in the middle of
-      # a test step. The Python compat tests shell out to node against the built
-      # `@mirk/store` dist, which the install and build steps above already
-      # produced in this job.
-      - name: Install Python workspace
-        working-directory: python
-        run: uv sync --all-packages --locked --group dev --extra vec
 
       # The Python port replays the same corpus. Running only the TypeScript
       # suite would let the two implementations drift apart between commits,

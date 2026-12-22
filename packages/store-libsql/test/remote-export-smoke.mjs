@@ -50,7 +50,7 @@ async function checkClient() {
   const { LibsqlAdapter } = await import("@mirk/store-libsql/remote");
   const { createClient } = await import("@libsql/client/web");
   const url = process.env.MIRK_LIBSQL_URL;
-  const adapter = await LibsqlAdapter.open({ url, dimensions: 3 });
+  const adapter = await LibsqlAdapter.open({ url });
   try {
     await adapter.kv.set("remote", { transport: new URL(url).protocol });
     assert.deepEqual(await adapter.kv.get("remote"), { transport: new URL(url).protocol });
@@ -61,25 +61,31 @@ async function checkClient() {
       { id: "a", rank: 2, kind: "primary" },
     ]);
     assert.equal(await adapter.kv.remove("records", "b"), true);
+    await adapter.vector.ensureSpace("text", { dimensions: 3 });
     await adapter.vector.upsertMany("vectors", [
-      { id: "a", vector: new Float32Array([1, 0, 0]), metadata: { kind: "primary" } },
-      { id: "b", vector: new Float32Array([0, 1, 0]), metadata: { kind: "secondary" } },
+      { id: "a", vectors: { text: new Float32Array([1, 0, 0]) }, metadata: { kind: "primary" } },
+      { id: "b", vectors: { text: new Float32Array([0, 1, 0]) }, metadata: { kind: "secondary" } },
     ]);
-    assert.deepEqual(Array.from((await adapter.vector.get("vectors", "a")).vector), [1, 0, 0]);
-    const hits = await adapter.vector.search("vectors", new Float32Array([1, 0, 0]), {
+    assert.deepEqual(Array.from((await adapter.vector.get("vectors", "a")).vectors.text), [1, 0, 0]);
+    const hits = await adapter.vector.search("vectors", { space: "text", vector: new Float32Array([1, 0, 0]) }, {
       topK: 1,
       where: { kind: "primary" },
     });
     assert.equal(hits[0].id, "a");
     assert.equal(hits[0].score, 1);
     assert.equal(await adapter.vector.remove("vectors", "b"), true);
+    const stream = "remote/" + new URL(url).protocol;
+    assert.equal(await adapter.log.append(stream, { event: "opened" }), 1);
+    assert.equal(await adapter.log.append(stream, { event: "closed" }), 2);
+    const after = { ...(await adapter.log.lastCursor(stream)), sequence: 1 };
+    assert.deepEqual((await adapter.log.list(stream, { after })).map((entry) => entry.record), [{ event: "closed" }]);
   } finally {
     adapter.close();
   }
 
   const client = createClient({ url });
   try {
-    const borrowed = await LibsqlAdapter.open({ url, client, dimensions: 3 });
+    const borrowed = await LibsqlAdapter.open({ url, client });
     assert.ok(await borrowed.kv.get("remote"));
     borrowed.close();
     assert.equal((await client.execute("SELECT 1 AS value")).rows[0].value, 1);
