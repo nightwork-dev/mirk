@@ -10,6 +10,11 @@ requires-python = ">=3.12"
 license = "MIT"
 readme = "README.md"
 
+[project.urls]
+Homepage = "https://github.com/nightwork-dev/mirk/tree/main/python/sqlite-vec-native"
+Repository = "https://github.com/nightwork-dev/mirk"
+Issues = "https://github.com/nightwork-dev/mirk/issues"
+
 [tool.setuptools.packages.find]
 where = ["src"]
 

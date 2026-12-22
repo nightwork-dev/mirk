@@ -20,6 +20,11 @@ classifiers = [
   "Typing :: Typed",
 ]
 
+[project.urls]
+Homepage = "https://github.com/nightwork-dev/mirk/tree/main/python/artifact-opendal"
+Repository = "https://github.com/nightwork-dev/mirk"
+Issues = "https://github.com/nightwork-dev/mirk/issues"
+
 [tool.uv.sources]
 mirk-artifact = { workspace = true }
 
