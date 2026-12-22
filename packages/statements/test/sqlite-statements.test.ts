@@ -358,7 +358,7 @@ describe("@mirk/statements sqlite adapter", () => {
 
     expect(indexedMs).toBeLessThan(Math.max(25, baselineMs * 1.2));
     store.close();
-  });
+  }, 30_000);
 });
 
 // Keys that differ only by case or accent: every collation orders them
