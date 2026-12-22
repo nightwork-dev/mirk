@@ -5,11 +5,11 @@ distribution carries the same version and is bumped together, so "mirk 0.12.0" m
 thing in every package and both languages. Releases up to 2026-09-22 were versioned independently.
 This file records each release and repository-wide contract changes.
 
-## 0.17.0 — 2026-11-25
+## 0.17.0 — 2026-12-22
 
-One breaking change and two additions.
+Stored identifiers are checked, and the log and full-text search reach more backends.
 
-### Breaking change
+### Breaking changes
 
 - **Every store refuses identifiers that cannot be stored.** A key, collection name, record id or
   namespace that contains U+0000 or a lone surrogate is refused before any write, and so is a lone
@@ -22,11 +22,20 @@ One breaking change and two additions.
   with U+0000 or a lone surrogate are refused on every backend. A lone surrogate inside a record's
   value is kept as written. The Python port makes the same change.
 
+  **Check your data before you upgrade.** SQLite files could hold U+0000 in a key, id or collection
+  name, for example a key built with `${a}\u0000${b}`. After the upgrade such a record is still
+  listed, but it cannot be read by key, replaced or deleted, and a collection with such a name
+  cannot be listed. Rewrite those identifiers with 0.16 first. No SQLite format change comes with
+  this release.
+- **TypeScript only:** `StoreFilterErrorCode` has two new members, `invalid-identifier` and
+  `invalid-filter-string`, so an exhaustive `switch` over it needs two more cases.
+
 ### New
 
 - **Append-only log on libSQL and PostgreSQL** (`adapter.log`). A PostgreSQL stream has no gaps
   among committed appends, even with many writers on many hosts. PostgreSQL transactions now begin
   at `READ COMMITTED`.
+  Opening an existing PostgreSQL schema adds the three log tables and keeps its data.
 - **PostgreSQL full-text search** (`@mirk/store-postgres/search`).
 - Namespaced stores now offer `listWhereIn`, `ensureIndex` and atomic mutation when the store
   under them does. `@mirk/store/log` exports the argument checks that log adapters share.

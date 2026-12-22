@@ -155,3 +155,30 @@ pnpm release:receipt -- --all   # the same checks, requiring a clean source tree
 `release:receipt` writes a receipt that names the source commit and the number of tests each
 package executed. `@mirk/store-postgres` needs `MIRK_POSTGRES_TEST_URL` pointing at a live
 PostgreSQL; the publication receipt refuses that package unless its integration tests execute.
+
+### Python distributions
+
+`pnpm release` does not publish Python. Build and check the eight distributions after the npm
+release, from a clean checkout of the release commit:
+
+```bash
+cd python
+uv build --all-packages --out-dir ../.mirk-release/python
+uvx twine check ../.mirk-release/python/*
+```
+
+`mirk-sqlite-vec-native` contains compiled code. `uv build` makes its source distribution and a wheel
+for the machine it runs on only. There is no job yet that builds Linux and Windows wheels, and PyPI
+refuses a Linux wheel without a `manylinux` or `musllinux` tag. Publishing only its source
+distribution works on every platform, but each install then needs a C compiler.
+
+Publish in dependency order, with a PyPI token in `UV_PUBLISH_TOKEN`:
+
+1. `mirk-sqlite-vec-native` (`mirk-store[vec]` pins this exact version)
+2. `mirk-store`
+3. `mirk-artifact`, `mirk-fixtures`, `mirk-queue`, `mirk-store-markdown`, `mirk-vector-qdrant`
+4. `mirk-artifact-opendal`
+
+```bash
+uv publish ../.mirk-release/python/mirk_store-*
+```

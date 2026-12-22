@@ -2,7 +2,7 @@
   "name": "@mirk/store-postgres",
   "version": "0.17.0",
   "type": "module",
-  "description": "PostgreSQL source adapter for @mirk/store's async key-value and collection ports.",
+  "description": "PostgreSQL source adapter for @mirk/store's async ports: key-values, collections, atomic writes, transactions, an append-only log, and full-text search.",
   "license": "Apache-2.0",
   "keywords": [
     "storage",
@@ -11,6 +11,7 @@
     "postgres",
     "postgresql",
     "jsonb",
+    "append-only-log",
     "full-text-search",
     "tsvector"
   ],

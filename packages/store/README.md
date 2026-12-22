@@ -185,12 +185,19 @@ U+FFFD are ordinary and stay distinct. Values inside records are not identifiers
 in a record's string is kept as it was written (see `docs/format.md`).
 
 The in-memory store and the IndexedDB adapter used to accept such identifiers and now refuse them,
-so code that runs on memory in tests behaves as it will on SQLite or PostgreSQL. A file written
-before this check holds U+FFFD where the driver replaced a surrogate; it reads as before, under the
-replaced identifier. A browser database that holds a lone-surrogate identifier still lists it
-through `list()` and `keys()` and exports it, but `get`, `has` and `remove` by that identifier are
-refused. The log, search and vector ports apply the same rule to stream names only (see below);
-their ids and collection names are not checked yet.
+so code that runs on memory in tests behaves as it will on SQLite or PostgreSQL.
+
+**Before you upgrade from 0.16 or earlier,** check for U+0000 in stored identifiers, for example keys
+built with `${a}\u0000${b}`. SQLite stored those correctly. After the upgrade such a record still
+appears in `keys("")` and `list()`, but no store operation can read it by key, replace it or delete
+it, and a collection whose name holds U+0000 cannot be listed at all. Rewrite those identifiers with
+the old release first.
+
+A file written before this check holds U+FFFD where the driver replaced a surrogate; it reads as
+before, under the replaced identifier. A browser database that holds a lone-surrogate identifier
+still lists it through `list()` and `keys()` and exports it, but `get`, `has` and `remove` by that
+identifier are refused. The log, search and vector ports apply the same rule to stream names only
+(see below); their ids and collection names are not checked yet.
 
 ### Declared indexes
 

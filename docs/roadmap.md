@@ -21,7 +21,7 @@ still open.
 | MR-10  | Durable artifact substrate                                | `@mirk/artifact`                     | shipped       |
 | MR-11  | Markdown and YAML-headmatter store                        | `@mirk/store-markdown`               | shipped       |
 | MR-12  | PostgreSQL async store adapter                            | `@mirk/store-postgres`               | shipped       |
-| MR-13  | PostgreSQL native full-text facet                         | `@mirk/store-postgres/search`        | shipped    |
+| MR-13  | PostgreSQL native full-text facet                         | `@mirk/store-postgres/search`        | shipped       |
 | MR-14  | PostgreSQL pgvector facet                                 | `@mirk/store-postgres/vector`        | proposed      |
 | MR-15  | Shared logical namespaces and bounded SQLite writer waits | `@mirk/store`                        | shipped       |
 | MR-16  | Backend-neutral atomic mutation capabilities              | `@mirk/store/atomic`                 | shipped       |
