@@ -1,28 +1,49 @@
-# @mirk/queue
+# mirk-queue
 
-Portable durable queue storage over Mirk atomic KV and writer transactions: stored items, atomic fenced claims with renewal, keyed single-active admission, and idempotent commands. This package opens no connection, runs no workers and holds no policy. Provider calls, scheduling, wake notifications, retry policy, and reconciliation belong to the application. It has no job model (attempts, workers, providers, progress, execution evidence, dispatch): a job system sits on top of this package by storing one item per unit of work and doing its own dispatch and policy above the claims. The name was `@mirk/jobs` on the unpublished 0.16.0 branch; see "Renamed from jobs" below.
+Durable queue storage for Python over Mirk atomic key-value storage and writer transactions: stored
+items, atomic fenced claims with renewal, keyed single-active admission, and idempotent commands.
+This package opens no connection, runs no workers and holds no policy. Provider calls, scheduling,
+wake notifications, retry policy, and reconciliation belong to the application. It has no job model
+(attempts, workers, providers, progress, dispatch): a job system sits on top by storing one item per
+unit of work and doing its own dispatch above the claims.
 
-```ts
-import { QueueStore } from '@mirk/queue';
+## Install
 
-const queue = new QueueStore({
-  store: db.asyncKv,
-  transactions: {
-    transaction: work => db.asyncTransaction(work),
-    afterCommit: notify => db.afterCommit(notify),
-  },
-});
-await queue.enqueue({ id: 'render-17', queue: 'renders', payload: { assetId: '17' } }, { key: 'enqueue-17' });
-const claim = await queue.claimNext('renders', { key: 'dispatch-17', leaseMs: 30000 });
-if (claim) {
-  await queue.checkpoint(claim, { providerRequestId: 'remote-17' }, { key: 'checkpoint-17' });
-  await queue.complete(claim, { artifactId: 'output-17' }, { key: 'complete-17' });
-}
+```bash
+pip install mirk-queue
 ```
+
+Requires Python 3.12 or later. The only runtime dependency is `mirk-store`.
+
+## Use
+
+```python
+from mirk.queue import QueueStore
+from mirk.store.sqlite import SqliteStore
+from mirk.store.transaction import SqliteTransactions
+
+store = SqliteStore("queue.db")
+queue = QueueStore(store=store, transactions=SqliteTransactions(store))
+
+queue.enqueue(
+    {"id": "render-17", "queue": "renders", "payload": {"assetId": "17"}}, {"key": "enqueue-17"}
+)
+claim = queue.claimNext("renders", {"key": "dispatch-17", "leaseMs": 30000})
+if claim:
+    queue.checkpoint(claim, {"providerRequestId": "remote-17"}, {"key": "checkpoint-17"})
+    queue.complete(claim, {"artifactId": "output-17"}, {"key": "complete-17"})
+
+store.close()
+```
+
+Methods are synchronous. `@mirk/queue` is the TypeScript package. Both use the same record fields,
+method names, argument dictionaries, receipt keys, and command intent encoding, so either language
+can continue the other's SQLite queue items and command outcomes. That is why method and field names
+here are camelCase.
 
 ## Storage and authority
 
-Supply `store: AsyncAtomicStore` and `transactions: AsyncStoreTransactions` for **the same storage domain**. Its transaction must acquire writer admission before invoking work. `NodeSqliteAdapter`/`SqliteAdapter` async methods and `createMemoryTransactions` with its bound stores provide that guarantee. Arbitrary Promise wrappers do not. An optional `log` must join this domain too. The caller owns correct domain wiring; structural interfaces cannot verify connection identity. Keep transactions short and provider calls outside them.
+Supply `store` and `transactions` for **the same storage domain**: `SqliteTransactions(store)` for a `SqliteStore`, or `create_memory_transactions(kv=store, log=log)` for an `InMemoryStore`. Transactions are context managers and must acquire writer admission before any read. An optional `log` must join this domain too. The caller owns correct domain wiring; structural interfaces cannot verify connection identity. Keep transactions short and provider calls outside them.
 
 A queue item is the lifecycle authority. Application statuses are projections. New records have `schemaVersion: 2`, nullable `activeKey`, `subject`, and `kind` strings, ID, queue, JSON payload, state, integer priority, enqueue/availability/update epoch milliseconds, `claimCount` (how many times the item has been claimed), generation, nullable owner token and expiry, JSON checkpoint/result/error, and nullable `cancellation: {requestedAt,generation}`. Item payloads reference large inputs and artifact bytes. Enqueue accepts only its declared fields; additional application metadata belongs in payload. Malformed persisted lifecycle records and command outcomes raise `invalid-input` before use.
 
@@ -54,24 +75,7 @@ Every mutation requires a final `{key: string}` argument. `claim` and `claimNext
 
 Worker mutations return versioned items; administration uses their versions. Rejected transitions throw `QueueError` with a stable `code`. Backend errors propagate. No operation promises exactly-once provider effects. Poll durable queued state after missed notifications. Applications must reconcile blocked items before dispatching them again.
 
-Python's `mirk-queue` uses the same record fields, method names, argument dictionaries, receipt keys, and command intent encoding. Both languages can continue the same SQLite queue items and command outcomes.
-
-## Python construction
-
-```python
-from mirk.queue import QueueStore
-from mirk.store.transaction import SqliteTransactions
-
-queue = QueueStore(store=store, transactions=SqliteTransactions(store))
-queue.enqueue(
-    {"id": "render-17", "queue": "renders", "payload": {"assetId": "17"}}, {"key": "enqueue-17"}
-)
-claim = queue.claimNext("renders", {"key": "dispatch-17", "leaseMs": 30000})
-```
-
-Python methods are synchronous. Supply `create_memory_transactions(kv=store, log=log)` for memory or a SQLite transaction provider over the same store handle. Transactions are context managers and obtain writer admission before reads.
-
-Administrative consumer operations: `updateQueued(id, expectedVersion, {priority?,availableAt?}, command)` changes queue metadata, and `requeueTerminal(id, expectedVersion, {availableAt?}, command)` explicitly retries a terminal item. Requeue advances generation, clears cancellation/checkpoint/result/error, and preserves the claim count until the next claim. Both require a current version and durable command key.
+Administrative operations: `updateQueued(id, expectedVersion, {priority?,availableAt?}, command)` changes queue metadata, and `requeueTerminal(id, expectedVersion, {availableAt?}, command)` explicitly retries a terminal item. Requeue advances generation, clears cancellation/checkpoint/result/error, and preserves the claim count until the next claim. Both require a current version and durable command key.
 
 ## One-claim renewal helper
 
@@ -83,4 +87,4 @@ Use a distinct command-key prefix for each logical helper invocation. Renewal ke
 
 ## Renamed from jobs
 
-Before its first publish this package was `mirk-jobs` (module `mirk.jobs`), and its rows were called jobs. This package has no job model, so its rows are queue items. Persisted names changed with no migration: collection `mirk-jobs` is now `mirk-queue`; key prefixes `mirk-jobs-active:`, `mirk-jobs-generation:` and `mirk-jobs-command:` are now `mirk-queue-*`; claim field `jobId` is now `itemId`; record field `attempt` is now `claimCount`; the log event payload `job` and the `start` outcome field `job` are now `item`. See the [TypeScript package](../../packages/queue/README.md#renamed-from-jobs), which shares these records.
+Before its first publish this package was `mirk-jobs` (module `mirk.jobs`), and its rows were called jobs. This package has no job model, so its rows are queue items. Persisted names changed with no migration: collection `mirk-jobs` is now `mirk-queue`; key prefixes `mirk-jobs-active:`, `mirk-jobs-generation:` and `mirk-jobs-command:` are now `mirk-queue-*`; claim field `jobId` is now `itemId`; record field `attempt` is now `claimCount`; the log event payload `job` and the `start` outcome field `job` are now `item`. See the [TypeScript package](https://github.com/nightwork-dev/mirk/blob/main/packages/queue/README.md#renamed-from-jobs), which shares these records.

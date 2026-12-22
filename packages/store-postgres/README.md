@@ -58,6 +58,13 @@ await postgres.transaction(async () => {
 npm install @mirk/store-postgres
 ```
 
+In TypeScript, also install the types for `pg`, unless you compile with `skipLibCheck`. This
+package's declarations refer to them:
+
+```bash
+npm install --save-dev @types/pg
+```
+
 `pg` and `@mirk/store` are regular dependencies.
 
 ## What it covers
