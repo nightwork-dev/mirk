@@ -659,6 +659,7 @@ function workerSource(): string {
       process.exit(0);
     } catch (error) {
       append({ phase: "error", message: error instanceof Error ? error.message : String(error) });
+      process.stderr.write("coordination worker failed: " + (error instanceof Error ? error.name + ": " + error.message : String(error)) + "\\n");
       process.exit(1);
     }
   `;
