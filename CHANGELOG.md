@@ -49,6 +49,12 @@ Stored identifiers are checked, and the log and full-text search reach more back
   has a temporary name until it is complete. If an upgrade with 0.16 was interrupted, do not trust
   the file at that path: delete it and run the upgrade again.
 
+### Known limit
+
+- **Query statistics do not refresh on a remote libSQL server**, in this release or in 0.16.0. The
+  server refuses `ANALYZE`. Results stay correct; some filters over several fields can be slower.
+  File databases are not affected.
+
 ### Not in this release
 
 `@mirk/better-auth` and unique fields.

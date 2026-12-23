@@ -347,6 +347,12 @@ reported in `adapter.lastStatisticsRefresh.skipped`, and the transaction's own w
 `await adapter.refreshStatistics()` refreshes on request and throws if it fails. Statistics are
 stored in the database, so every later connection uses them.
 
+**A remote libSQL server does not allow this.** Its SQL parser refuses `ANALYZE` and
+`PRAGMA analysis_limit = n` (checked with `sqld` 0.24.32), so nothing can refresh statistics through
+it. Writes still commit and results stay correct, but a filter over several indexed fields can read
+the less selective index. Each automatic attempt sends a few extra statements and reports `skipped`;
+set `refreshStatisticsAfterChanges: 0` to avoid them. `refreshStatistics()` throws.
+
 ### Migration policy and local snapshots
 
 `LibsqlAdapter.open` accepts `migration: "auto" | "explicit" | "refuse"` (default `auto`),

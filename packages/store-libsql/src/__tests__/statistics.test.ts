@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { createClient, type Client } from "@libsql/client";
-import { createClient as createWebClient } from "@libsql/client/web";
 import { buildOrderBy, buildWhereClause } from "@mirk/store/sql";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
@@ -114,9 +113,29 @@ describe.runIf(sqldBinary)("libSQL sqld: query statistics", { timeout: 120_000 }
   afterAll(async () => {
     await server?.stop();
   });
-  suite(() => ({
-    client: () => createWebClient({ url: server!.url }),
-    open: (options) => RemoteAdapter.open({ url: server!.url, ...options }),
-    dispose: () => {},
-  }));
+
+  // The server accepts neither ANALYZE nor a write to PRAGMA analysis_limit.
+  const refused = /unsupported statement/;
+
+  it("commits the work and reports why the server refused an automatic refresh", async () => {
+    const writer = await RemoteAdapter.open({ url: server!.url });
+    await loadLinks(writer, 3_000);
+    expect(writer.lastStatisticsRefresh).toMatchObject({ reason: "writes", tables: [], skipped: expect.stringMatching(refused) });
+    writer.close();
+
+    const reader = await RemoteAdapter.open({ url: server!.url });
+    expect(reader.lastStatisticsRefresh).toMatchObject({ reason: "open", skipped: expect.stringMatching(refused) });
+    expect(await reader.kv.list("links")).toHaveLength(3_000);
+    expect((await reader.kv.list<{ id: string }>("links", { where: { to: "r7", type: "changes" } })).map((l) => l.id)).toEqual(["l7"]);
+    reader.close();
+  });
+
+  it("refreshStatistics() throws, and the adapter still writes afterwards", async () => {
+    const adapter = await RemoteAdapter.open({ url: server!.url, refreshStatisticsAfterChanges: 0 });
+    await loadLinks(adapter, 10);
+    await expect(adapter.refreshStatistics()).rejects.toThrow(refused);
+    await adapter.kv.put("links", { id: "after", from: "a", to: "b", type: "serves" });
+    expect(await adapter.kv.getById("links", "after")).toMatchObject({ id: "after" });
+    adapter.close();
+  });
 });
