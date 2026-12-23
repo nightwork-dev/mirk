@@ -227,7 +227,7 @@ export class PostgresSearch implements AsyncSearchStore {
          SELECT doc_count::float8 AS n, total_length::float8 / nullif(doc_count, 0) AS avg_length
          FROM ${this.collections} WHERE collection = $1
        ), query_terms AS MATERIALIZED (
-         SELECT term, ord FROM unnest($2::text[]) WITH ORDINALITY AS u(term, ord)
+         SELECT term COLLATE "C" AS term, ord FROM unnest($2::text[]) WITH ORDINALITY AS u(term, ord)
        ), matching AS MATERIALIZED (
          SELECT string_agg(DISTINCT quote_literal(term), ' | ')::tsquery AS query FROM query_terms
        ), doc_freq AS MATERIALIZED (
