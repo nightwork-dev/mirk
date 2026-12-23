@@ -9,6 +9,7 @@ from collections.abc import Generator
 from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Literal, NotRequired, TypedDict
+from uuid import uuid4
 
 SqliteAdapterErrorCode = Literal[
     "unsupported-schema-version",
@@ -294,23 +295,50 @@ def snapshot(connection: sqlite3.Connection, destination: str) -> None:
         raise SqliteAdapterError(
             "unsupported-backup", "Migration backups require a local file database"
         )
-    reserved = False
+    # The copy takes this name until it is complete, so a process killed during the copy leaves
+    # nothing at the destination that looks like a backup.
+    partial = f"{destination}.{uuid4()}.partial"
     try:
-        descriptor = os.open(destination, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-        os.close(descriptor)
-        reserved = True
+        if os.path.exists(destination):
+            raise FileExistsError(f"file already exists: {destination}")
+        os.close(os.open(partial, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
         reader = sqlite3.connect(Path(source).as_uri() + "?mode=ro", uri=True, isolation_level=None)
         try:
-            reader.execute("VACUUM main INTO ?", (destination,))
+            reader.execute("VACUUM main INTO ?", (partial,))
         finally:
             reader.close()
+        _flush(partial)
+        _publish(partial, destination)
     except (OSError, sqlite3.Error) as error:
-        if reserved:
-            with suppress(OSError):
-                os.unlink(destination)
         raise SqliteAdapterError(
             "backup-failed", f"Cannot create migration backup: {error}"
         ) from error
+    finally:
+        with suppress(OSError):
+            os.unlink(partial)
+
+
+def _flush(path: str) -> None:
+    """SQLite does not sync the output of VACUUM INTO."""
+    with open(path, "r+b") as file:
+        os.fsync(file.fileno())
+
+
+def _publish(partial: str, destination: str) -> None:
+    try:
+        os.link(partial, destination)
+        return
+    except FileExistsError:
+        raise
+    except OSError:
+        pass
+    # The file system has no hard links. Reserve the name, then replace only that reservation.
+    os.close(os.open(destination, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+    try:
+        os.replace(partial, destination)
+    except OSError:
+        os.unlink(destination)
+        raise
 
 
 def migrate_sqlite(

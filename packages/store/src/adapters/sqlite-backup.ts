@@ -1,4 +1,14 @@
-import { closeSync, openSync, unlinkSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import {
+  closeSync,
+  existsSync,
+  fsyncSync,
+  linkSync,
+  openSync,
+  renameSync,
+  rmSync,
+  unlinkSync,
+} from "node:fs";
 import { SqliteFormatError } from "../sql.js";
 import type { SqliteDb, SqliteStatement } from "./sqlite-driver.js";
 
@@ -29,24 +39,54 @@ export function sqliteFileSnapshot(
   destination: string,
   open: (path: string) => BackupReader,
 ): void {
-  let reserved = false;
+  // The copy takes this name until it is complete, so a process killed during the copy leaves
+  // nothing at the destination that looks like a backup.
+  const partial = `${destination}.${randomUUID()}.partial`;
   let reader: BackupReader | undefined;
   try {
-    closeSync(openSync(destination, "wx"));
-    reserved = true;
+    if (existsSync(destination))
+      throw new Error(`file already exists: ${destination}`);
+    closeSync(openSync(partial, "wx"));
     reader = open(file);
-    reader.prepare("VACUUM main INTO ?").run(destination);
+    reader.prepare("VACUUM main INTO ?").run(partial);
+    flush(partial);
+    publish(partial, destination);
   } catch (error) {
-    if (reserved) {
-      try {
-        unlinkSync(destination);
-      } catch {}
-    }
     throw new SqliteFormatError(
       "backup-failed",
       `Cannot create migration backup: ${error instanceof Error ? error.message : String(error)}`,
     );
   } finally {
     reader?.close();
+    try {
+      rmSync(partial, { force: true });
+    } catch {}
+  }
+}
+
+// SQLite does not sync the output of VACUUM INTO.
+function flush(path: string): void {
+  const descriptor = openSync(path, "r+");
+  try {
+    fsyncSync(descriptor);
+  } finally {
+    closeSync(descriptor);
+  }
+}
+
+function publish(partial: string, destination: string): void {
+  try {
+    linkSync(partial, destination);
+    return;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") throw error;
+  }
+  // The file system has no hard links. Reserve the name, then replace only that reservation.
+  closeSync(openSync(destination, "wx"));
+  try {
+    renameSync(partial, destination);
+  } catch (error) {
+    unlinkSync(destination);
+    throw error;
   }
 }

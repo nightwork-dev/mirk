@@ -2,9 +2,9 @@ import { describe, it, expect, afterEach } from "vitest";
 import Database from "better-sqlite3";
 import { DatabaseSync } from "node:sqlite";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { SqliteAdapter } from "./adapters/sqlite.js";
 import { NodeSqliteAdapter, backupSqliteFile } from "./adapters/node-sqlite.js";
 import { NodeSqliteDriver } from "./adapters/sqlite-driver.js";
@@ -297,6 +297,50 @@ it("concurrent explicit migrators create one locked backup and converge", async 
     value: "2",
   });
   copy.close();
+});
+it("leaves nothing at the backup path when the process is killed during the copy", () => {
+  const { file, backup } = paths();
+  legacy(file).close();
+  const module = new URL("../dist/adapters/node-sqlite.js", import.meta.url)
+    .href;
+  const killed = spawnSync(process.execPath, [
+    "--input-type=module",
+    "-e",
+    `import { DatabaseSync } from "node:sqlite";
+     import { NodeSqliteAdapter } from ${JSON.stringify(module)};
+     const prepare = DatabaseSync.prototype.prepare;
+     DatabaseSync.prototype.prepare = function (sql) {
+       const statement = prepare.call(this, sql);
+       if (!sql.startsWith("VACUUM")) return statement;
+       return { run: (path) => {
+         statement.run(path);
+         process.kill(process.pid, "SIGKILL");
+       } };
+     };
+     NodeSqliteAdapter.migrate({ path: ${JSON.stringify(file)}, backupPath: ${JSON.stringify(backup)} });`,
+  ]);
+  expect(killed.signal).toBe("SIGKILL");
+  expect(existsSync(backup)).toBe(false);
+  expect(
+    NodeSqliteAdapter.migrate({ path: file, backupPath: backup }),
+  ).toMatchObject({ fromVersion: 2, changed: true });
+  const snapshot = new Database(backup, { readonly: true });
+  expect(snapshot.prepare("SELECT value FROM _mirk_meta").get()).toEqual({
+    value: "2",
+  });
+  snapshot.close();
+});
+it("removes its temporary file after a backup succeeds or fails", () => {
+  const { file, backup } = paths();
+  legacy(file).close();
+  expect(() => backupSqliteFile(`${file}.missing`, backup)).toThrow(
+    expect.objectContaining({ code: "backup-failed" }),
+  );
+  expect(readdirSync(dirname(file))).toEqual(["source.db"]);
+  backupSqliteFile(file, backup);
+  expect(
+    readdirSync(dirname(file)).filter((name) => name.startsWith("backup")),
+  ).toEqual(["backup.db"]);
 });
 it("retains a successful snapshot if the later upgrade rolls back", () => {
   const { file, backup } = paths();

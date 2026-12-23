@@ -42,6 +42,13 @@ Stored identifiers are checked, and the log and full-text search reach more back
   `indexMany` on the in-memory search stores is all or nothing, and the SQLite search facet no
   longer keeps a stale table cache after a failed batch. The Python port gets the same changes.
 
+### Fixed
+
+- **An interrupted upgrade no longer leaves a broken backup.** With `backupPath` (`backup_path` in
+  Python), a process killed during the copy left a partial file under the final name. The copy now
+  has a temporary name until it is complete. If an upgrade with 0.16 was interrupted, do not trust
+  the file at that path: delete it and run the upgrade again.
+
 ### Not in this release
 
 `@mirk/better-auth` and unique fields.

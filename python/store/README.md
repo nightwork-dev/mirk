@@ -226,8 +226,11 @@ snapshot their uncommitted state.
 For an actual upgrade, `backup_path` creates a consistent SQLite snapshot including committed WAL
 records. Writer admission is held from snapshot through migration. The implementation uses a
 separate read-only connection and `VACUUM INTO`; an existing destination or backup failure raises
-`backup-failed` before migration, without overwriting the destination. Memory databases raise
-`unsupported-backup`. A successful snapshot remains if a later migration fails.
+`backup-failed` before migration, without overwriting the destination. The copy is written beside
+it as `<backup_path>.<uuid>.partial` and takes the final name only when it is complete. A process
+killed during the copy can leave that `.partial` file and its `-journal`; delete both and run the
+upgrade again. Memory databases raise `unsupported-backup`. A successful snapshot remains if a
+later migration fails.
 `legacy_vector_space` must be nonempty and maps old vectors into that name in namespace `default`.
 Destination conflicts abort atomically, without lossy merging. Format 4 assigns old log streams
 generations in SQLite BINARY order and repairs the historical missing receipt `created_at` column

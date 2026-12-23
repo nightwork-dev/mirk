@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import signal
 import sqlite3
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -160,6 +162,37 @@ def test_current_format_does_not_self_repair_missing_receipt_columns(tmp_path: P
         row[1] for row in connection.execute("PRAGMA table_info(_mirk_atomic_receipts)")
     }
     connection.close()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs a POSIX file size limit")
+def test_killed_copy_leaves_nothing_at_the_backup_path(tmp_path: Path) -> None:
+    path, backup = tmp_path / "old.db", tmp_path / "backup.db"
+    connection = legacy(path)
+    connection.execute("INSERT INTO app VALUES(zeroblob(4000000))")
+    connection.close()
+    # The kernel kills the child when the copy grows past the limit.
+    script = """
+import resource, signal, sys
+from mirk.store.sqlite import migrate_sqlite
+signal.signal(signal.SIGXFSZ, signal.SIG_DFL)
+resource.setrlimit(resource.RLIMIT_FSIZE, (1_000_000, 1_000_000))
+migrate_sqlite(sys.argv[1], backup_path=sys.argv[2])
+"""
+    killed = subprocess.run([sys.executable, "-c", script, str(path), str(backup)], check=False)
+    assert killed.returncode == -signal.SIGXFSZ
+    assert not backup.exists()
+    assert migrate_sqlite(str(path), backup_path=str(backup))["fromVersion"] == 2
+    copy = sqlite3.connect(backup)
+    assert copy.execute("SELECT value FROM _mirk_meta").fetchone() == ("2",)
+    assert copy.execute("SELECT max(length(value)) FROM app").fetchone() == (4000000,)
+    copy.close()
+
+
+def test_backup_removes_its_temporary_file(tmp_path: Path) -> None:
+    path, backup = tmp_path / "old.db", tmp_path / "backup.db"
+    legacy(path).close()
+    migrate_sqlite(str(path), backup_path=str(backup))
+    assert [item.name for item in tmp_path.glob("backup*")] == ["backup.db"]
 
 
 def test_failed_upgrade_retains_successful_preimage_backup(tmp_path: Path) -> None:

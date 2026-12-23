@@ -581,12 +581,15 @@ but honors `refuse`; change a refusal pin deliberately before migration. Current
 Commit caller-owned transactions before requesting an upgrade backup; a second connection cannot
 snapshot their uncommitted state.
 
-`backupPath` applies only to an actual upgrade of a local file. The source holds its SQLite
-writer lock while a separate read-only connection runs `VACUUM INTO`, so the snapshot includes
-committed WAL data and no competing writer can change the preimage before migration. An existing
-destination, unavailable directory, or snapshot failure raises `backup-failed` and prevents the
-upgrade. The destination is never overwritten. In-memory sources cannot create a migration
-backup (`unsupported-backup`). A snapshot remains available if a later migration step rolls back.
+`backupPath` applies only to an actual upgrade of a local file. The source holds its SQLite writer
+lock while a separate read-only connection runs `VACUUM INTO`, so the snapshot includes committed
+WAL data and no competing writer can change the preimage before migration. An existing destination,
+unavailable directory, or snapshot failure raises `backup-failed` and prevents the upgrade. The
+destination is never overwritten. The copy is written beside it as `<backupPath>.<uuid>.partial`
+and takes the final name only when it is complete. A process killed during the copy can leave that
+`.partial` file and its `-journal`; delete both and run the upgrade again. In-memory sources cannot
+create a migration backup (`unsupported-backup`). A snapshot remains available if a later migration
+step rolls back.
 
 `legacyVectorSpace` selects the old single-vector data's new name inside namespace `default`.
 The name must be nonempty. Existing named spaces are unchanged. Conflicting destination definitions
